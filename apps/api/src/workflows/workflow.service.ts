@@ -1,11 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, type WorkflowTemplate } from '@prisma/client';
 
 import {
   ERROR_CODES,
+  ROLES,
   type CreateWorkflowTemplateDto,
   type ListWorkflowTemplatesQuery,
   type ListWorkflowTemplatesResponse,
+  type Me,
   type ParamBindings,
   type ParamSchema,
   type UpdateWorkflowTemplateDto,
@@ -19,6 +25,20 @@ import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 export class WorkflowService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Ownership check used by mutating endpoints: the row's creator OR
+   * any ADMIN can modify/delete a template. Regular USERs can only
+   * touch their own uploads.
+   */
+  private assertCanMutate(row: WorkflowTemplate, user: Me): void {
+    if (user.role === ROLES.ADMIN) return;
+    if (row.createdById === user.id) return;
+    throw new ForbiddenException({
+      code: ERROR_CODES.FORBIDDEN,
+      message: 'You can only modify workflows you created.',
+    });
+  }
 
   async create(
     createdById: string,
@@ -78,11 +98,13 @@ export class WorkflowService {
   async update(
     id: string,
     dto: UpdateWorkflowTemplateDto,
+    user: Me,
   ): Promise<WorkflowTemplateDetail> {
     const existing = await this.prisma.workflowTemplate.findUnique({
       where: { id },
     });
     if (!existing) throw this.notFound();
+    this.assertCanMutate(existing, user);
 
     const coreChanged =
       dto.graph !== undefined ||
@@ -108,11 +130,12 @@ export class WorkflowService {
     return this.toDetail(row);
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, user: Me): Promise<void> {
     const existing = await this.prisma.workflowTemplate.findUnique({
       where: { id },
     });
     if (!existing) throw this.notFound();
+    this.assertCanMutate(existing, user);
     await this.prisma.workflowTemplate.update({
       where: { id },
       data: { isActive: false },

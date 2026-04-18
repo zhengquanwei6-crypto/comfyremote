@@ -55,6 +55,18 @@ export const listJobsQuerySchema = z
   .strict();
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
 
+/**
+ * Request shape for the three bulk job actions (cancel / delete /
+ * clear-queue). `ids` caps out at 100 to keep any single request cheap
+ * to process; the client should paginate if a user somehow has more.
+ */
+export const bulkJobActionDtoSchema = z
+  .object({
+    ids: z.array(z.string().min(1)).min(1).max(100),
+  })
+  .strict();
+export type BulkJobActionDto = z.infer<typeof bulkJobActionDtoSchema>;
+
 // ---------- Response types ----------
 
 export interface JobSummary {
@@ -83,4 +95,16 @@ export interface JobDetail extends JobSummary {
 export interface ListJobsResponse {
   items: JobSummary[];
   nextCursor: string | null;
+}
+
+/**
+ * Outcome of a bulk action. `succeeded` lists job ids the operation
+ * actually mutated; `skipped` explains every id it could not touch
+ * (for example `not_found`, `not_terminal`, `already_cancelled`, …).
+ * Clients can surface the counts directly and/or render the skipped
+ * reasons when the user wants to understand partial failures.
+ */
+export interface BulkJobActionResult {
+  succeeded: string[];
+  skipped: Array<{ id: string; reason: string }>;
 }

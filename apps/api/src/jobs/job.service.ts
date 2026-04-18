@@ -82,6 +82,123 @@ export class JobService {
     return this.toDetail(created, { inputs, outputIds: [] });
   }
 
+  /**
+   * Delete a terminal job owned by the user. Cascade rules:
+   *
+   * - `JobInput` rows are removed by Prisma (`onDelete: Cascade` in
+   *   the schema).
+   * - `Asset` rows linked via `JobOutputs` (optional `asset.jobId`)
+   *   have no cascade, so we disconnect them in the same transaction.
+   *   The underlying image data stays in object storage and remains
+   *   visible to the user via the future "my outputs" gallery; we're
+   *   only severing the job reference here.
+   *
+   * Active jobs (QUEUED/RUNNING) are rejected with `JOB_NOT_DELETABLE`
+   * to avoid racing with the worker — cancel them first.
+   */
+  async deleteOne(userId: string, jobId: string): Promise<void> {
+    const existing = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      select: { id: true, userId: true, status: true },
+    });
+    if (!existing || existing.userId !== userId) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Job not found.',
+      });
+    }
+    if (!TERMINAL_JOB_STATUSES.includes(existing.status as JobStatus)) {
+      throw new ConflictException({
+        code: ERROR_CODES.JOB_NOT_DELETABLE,
+        message: `Job is ${existing.status}; cancel it before deleting.`,
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.asset.updateMany({
+        where: { jobId },
+        data: { jobId: null },
+      });
+      await tx.job.delete({ where: { id: jobId } });
+    });
+  }
+
+  /**
+   * Cancel many jobs by id, returning a per-id outcome. Each id is
+   * processed independently so a single bad apple never fails the
+   * whole batch — callers surface the skipped list to the user.
+   */
+  async bulkCancel(
+    userId: string,
+    ids: string[],
+  ): Promise<{ succeeded: string[]; skipped: Array<{ id: string; reason: string }> }> {
+    const succeeded: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const id of ids) {
+      try {
+        await this.cancel(userId, id);
+        succeeded.push(id);
+      } catch (err) {
+        skipped.push({ id, reason: this.readableSkipReason(err) });
+      }
+    }
+    return { succeeded, skipped };
+  }
+
+  /**
+   * Delete many terminal jobs by id, collecting skip reasons for any
+   * that couldn't be touched (active, not owned, already gone …).
+   */
+  async bulkDelete(
+    userId: string,
+    ids: string[],
+  ): Promise<{ succeeded: string[]; skipped: Array<{ id: string; reason: string }> }> {
+    const succeeded: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const id of ids) {
+      try {
+        await this.deleteOne(userId, id);
+        succeeded.push(id);
+      } catch (err) {
+        skipped.push({ id, reason: this.readableSkipReason(err) });
+      }
+    }
+    return { succeeded, skipped };
+  }
+
+  /**
+   * "Clear my queue" — cancels every QUEUED or RUNNING job the user
+   * currently owns. This is the one-tap button on the mobile Jobs
+   * screen; it maps the user's intent ("make my workspace calm")
+   * onto the existing per-job cancellation semantics so the same
+   * race-safe guards apply to each one.
+   */
+  async clearQueue(
+    userId: string,
+  ): Promise<{ succeeded: string[]; skipped: Array<{ id: string; reason: string }> }> {
+    const rows = await this.prisma.job.findMany({
+      where: {
+        userId,
+        status: { in: [JOB_STATUSES.QUEUED, JOB_STATUSES.RUNNING] },
+      },
+      select: { id: true },
+    });
+    return this.bulkCancel(
+      userId,
+      rows.map((r) => r.id),
+    );
+  }
+
+  private readableSkipReason(err: unknown): string {
+    if (err instanceof NotFoundException) return 'not_found';
+    if (err instanceof ConflictException) {
+      const body = (err.getResponse() as { code?: string } | null) ?? {};
+      return body.code ?? 'conflict';
+    }
+    if (err instanceof Error) return err.message;
+    return 'unknown_error';
+  }
+
   async list(userId: string, query: ListJobsQuery): Promise<ListJobsResponse> {
     const where: Prisma.JobWhereInput = {};
     if (query.mineOnly !== false) where.userId = userId;

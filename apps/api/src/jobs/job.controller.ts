@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Query,
@@ -12,8 +15,11 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 
 import {
+  bulkJobActionDtoSchema,
   createJobDtoSchema,
   listJobsQuerySchema,
+  type BulkJobActionDto,
+  type BulkJobActionResult,
   type CreateJobDto,
   type JobDetail,
   type ListJobsQuery,
@@ -96,5 +102,109 @@ export class JobController {
       },
     });
     return job;
+  }
+
+  /**
+   * Delete a single terminal job. Active jobs must be cancelled first
+   * (enforced inside the service with `JOB_NOT_DELETABLE`).
+   */
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Delete(':id')
+  async remove(
+    @Param('id') id: string,
+    @CurrentUser() user: Me,
+    @Req() req: Request,
+  ): Promise<void> {
+    await this.jobs.deleteOne(user.id, id);
+    await this.audit.record({
+      action: 'job.delete',
+      userId: user.id,
+      targetType: 'job',
+      targetId: id,
+      requestId: req.requestId ?? null,
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+    });
+  }
+
+  /**
+   * Bulk cancel. Each id is evaluated independently so one bad id
+   * cannot fail the whole batch; the response enumerates skipped
+   * entries with reasons so the client can surface a summary toast.
+   */
+  @Post('bulk/cancel')
+  async bulkCancel(
+    @Body(new ZodValidationPipe(bulkJobActionDtoSchema)) dto: BulkJobActionDto,
+    @CurrentUser() user: Me,
+    @Req() req: Request,
+  ): Promise<BulkJobActionResult> {
+    const result = await this.jobs.bulkCancel(user.id, dto.ids);
+    await this.audit.record({
+      action: 'job.bulk_cancel',
+      userId: user.id,
+      targetType: 'job',
+      targetId: null,
+      requestId: req.requestId ?? null,
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+      payload: {
+        requested: dto.ids.length,
+        succeeded: result.succeeded.length,
+        skipped: result.skipped.length,
+      },
+    });
+    return result;
+  }
+
+  /** Bulk delete (terminal jobs only, per-id skip reasons). */
+  @Post('bulk/delete')
+  async bulkDelete(
+    @Body(new ZodValidationPipe(bulkJobActionDtoSchema)) dto: BulkJobActionDto,
+    @CurrentUser() user: Me,
+    @Req() req: Request,
+  ): Promise<BulkJobActionResult> {
+    const result = await this.jobs.bulkDelete(user.id, dto.ids);
+    await this.audit.record({
+      action: 'job.bulk_delete',
+      userId: user.id,
+      targetType: 'job',
+      targetId: null,
+      requestId: req.requestId ?? null,
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+      payload: {
+        requested: dto.ids.length,
+        succeeded: result.succeeded.length,
+        skipped: result.skipped.length,
+      },
+    });
+    return result;
+  }
+
+  /**
+   * One-tap "clear my queue" — cancels every QUEUED/RUNNING job this
+   * user currently owns. Uses the same race-safe cancel path under
+   * the hood so worker state stays consistent.
+   */
+  @Post('queue/clear')
+  async clearQueue(
+    @CurrentUser() user: Me,
+    @Req() req: Request,
+  ): Promise<BulkJobActionResult> {
+    const result = await this.jobs.clearQueue(user.id);
+    await this.audit.record({
+      action: 'job.queue_clear',
+      userId: user.id,
+      targetType: 'job',
+      targetId: null,
+      requestId: req.requestId ?? null,
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+      payload: {
+        succeeded: result.succeeded.length,
+        skipped: result.skipped.length,
+      },
+    });
+    return result;
   }
 }

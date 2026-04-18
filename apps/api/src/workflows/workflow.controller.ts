@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,15 +11,17 @@ import {
   Post,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
 import {
-  ROLES,
+  analyzeWorkflowDtoSchema,
   createWorkflowTemplateDtoSchema,
+  ERROR_CODES,
   listWorkflowTemplatesQuerySchema,
   updateWorkflowTemplateDtoSchema,
+  type AnalyzeWorkflowDto,
+  type AnalyzeWorkflowResponse,
   type CreateWorkflowTemplateDto,
   type ListWorkflowTemplatesQuery,
   type ListWorkflowTemplatesResponse,
@@ -28,21 +31,42 @@ import {
 } from '@comfyremote/shared';
 
 import { AuditService } from '../audit/audit.service';
-import { CurrentUser, Roles } from '../auth/auth.decorators';
-import { RolesGuard } from '../auth/roles.guard';
+import { CurrentUser } from '../auth/auth.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 
+import { WorkflowAnalyzerService } from './workflow-analyzer.service';
 import { WorkflowService } from './workflow.service';
 
 @Controller('workflows')
 export class WorkflowController {
   constructor(
     private readonly workflows: WorkflowService,
+    private readonly analyzer: WorkflowAnalyzerService,
     private readonly audit: AuditService,
   ) {}
 
-  @UseGuards(RolesGuard)
-  @Roles(ROLES.ADMIN)
+  /**
+   * Inspect an uploaded ComfyUI graph and surface candidate params.
+   * Declared BEFORE `@Get(':id')` so the router matches the literal
+   * path first instead of treating "analyze" as a workflow id.
+   */
+  @Post('analyze')
+  @HttpCode(HttpStatus.OK)
+  analyze(
+    @Body(new ZodValidationPipe(analyzeWorkflowDtoSchema))
+    dto: AnalyzeWorkflowDto,
+  ): AnalyzeWorkflowResponse {
+    const response = this.analyzer.analyze(dto.graph);
+    if (response.params.length === 0) {
+      throw new BadRequestException({
+        code: ERROR_CODES.WORKFLOW_NO_EDITABLE_PARAMS,
+        message:
+          'No editable parameters were detected in this workflow. Make sure you exported via "Save (API Format)".',
+      });
+    }
+    return response;
+  }
+
   @Post()
   async create(
     @Body(new ZodValidationPipe(createWorkflowTemplateDtoSchema))
@@ -77,8 +101,6 @@ export class WorkflowController {
     return this.workflows.findDetail(id);
   }
 
-  @UseGuards(RolesGuard)
-  @Roles(ROLES.ADMIN)
   @Patch(':id')
   async update(
     @Param('id') id: string,
@@ -87,7 +109,7 @@ export class WorkflowController {
     @CurrentUser() user: Me,
     @Req() req: Request,
   ): Promise<WorkflowTemplateDetail> {
-    const wf = await this.workflows.update(id, dto);
+    const wf = await this.workflows.update(id, dto, user);
     await this.audit.record({
       action: 'workflow.update',
       userId: user.id,
@@ -101,8 +123,6 @@ export class WorkflowController {
     return wf;
   }
 
-  @UseGuards(RolesGuard)
-  @Roles(ROLES.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @Delete(':id')
   async remove(
@@ -110,7 +130,7 @@ export class WorkflowController {
     @CurrentUser() user: Me,
     @Req() req: Request,
   ): Promise<void> {
-    await this.workflows.remove(id);
+    await this.workflows.remove(id, user);
     await this.audit.record({
       action: 'workflow.delete',
       userId: user.id,

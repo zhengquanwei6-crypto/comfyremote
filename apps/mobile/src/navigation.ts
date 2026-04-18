@@ -17,6 +17,7 @@ export type RootStackParamList = {
   Tabs: undefined;
   WorkflowDetail: { workflowId: string; fromJobId?: string };
   JobDetail: { jobId: string };
+  UploadWorkflow: undefined;
 };
 
 export type TabsScreenProps<T extends keyof RootTabParamList> =

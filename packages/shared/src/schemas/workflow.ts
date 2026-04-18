@@ -183,3 +183,52 @@ export interface ListWorkflowTemplatesResponse {
   items: WorkflowTemplateSummary[];
   nextCursor: string | null;
 }
+
+// ---------- Analyze (custom upload) ----------
+
+/**
+ * Request body for `POST /workflows/analyze`. The server inspects the
+ * raw ComfyUI graph JSON and returns a list of candidate params the
+ * user can pick from when creating a template. We keep the payload
+ * deliberately simple — the client streams the exact object exported
+ * from ComfyUI "Save (API Format)".
+ */
+export const analyzeWorkflowDtoSchema = z
+  .object({
+    graph: workflowGraphSchema,
+  })
+  .strict();
+export type AnalyzeWorkflowDto = z.infer<typeof analyzeWorkflowDtoSchema>;
+
+/**
+ * One detected input on one node, surfaced to the client so the user
+ * can decide whether to expose it as an editable parameter.
+ *
+ * - `nodeId` / `nodeType` / `nodeTitle`: lets the client render "Where
+ *   in the graph does this knob live?" — the title comes from the
+ *   optional ComfyUI `_meta.title` override, otherwise null.
+ * - `inputKey`: the raw key on `node.inputs` the param binds to.
+ * - `currentValue`: whatever the uploaded graph already had; we use it
+ *   as the param's `default` unless the user overrides it.
+ * - `suggested`: a fully-formed `ParamField` the server proposes. The
+ *   client is free to edit label/key/type/etc. before submitting.
+ * - `recommended`: `true` when this input is one of the "obvious"
+ *   things users almost always edit (prompts, seed, steps, cfg,
+ *   dimensions …). The mobile UI starts these toggled on.
+ * - `reason`: short human-readable explanation ("常见采样参数",
+ *   "文本提示词" …) shown under each candidate.
+ */
+export interface AnalyzedParamCandidate {
+  nodeId: string;
+  nodeType: string;
+  nodeTitle: string | null;
+  inputKey: string;
+  currentValue: string | number | boolean;
+  suggested: ParamField;
+  recommended: boolean;
+  reason: string;
+}
+
+export interface AnalyzeWorkflowResponse {
+  params: AnalyzedParamCandidate[];
+}

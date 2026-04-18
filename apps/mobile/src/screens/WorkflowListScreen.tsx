@@ -1,4 +1,5 @@
 import type { ListWorkflowTemplatesResponse } from '@comfyremote/shared';
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as React from 'react';
 import {
@@ -17,7 +18,7 @@ import { Skeleton } from '../components/Skeleton';
 import { apiFetch } from '../lib/api-client';
 import { haptics } from '../lib/haptics';
 import { useAuthStore } from '../lib/stores/auth-store';
-import { colors, spacing, typography } from '../theme';
+import { colors, radius, spacing, typography } from '../theme';
 import type { TabsScreenProps } from '../navigation';
 
 export function WorkflowListScreen({ navigation }: TabsScreenProps<'Workflows'>) {
@@ -45,6 +46,24 @@ export function WorkflowListScreen({ navigation }: TabsScreenProps<'Workflows'>)
             </Text>
           )}
         </View>
+        <Pressable
+          onPress={() => {
+            haptics.light();
+            navigation.navigate('UploadWorkflow');
+          }}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.uploadBtn,
+            pressed && styles.uploadBtnPressed,
+          ]}
+        >
+          <Ionicons
+            name="cloud-upload-outline"
+            size={16}
+            color={colors.primary}
+          />
+          <Text style={styles.uploadBtnText}>上传</Text>
+        </Pressable>
         <Pressable
           onPress={() => {
             haptics.selection();
@@ -168,6 +187,25 @@ const styles = StyleSheet.create({
   logout: {
     ...typography.body,
     color: colors.muted,
+  },
+  uploadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(99, 102, 241, 0.1)',
+  },
+  uploadBtnPressed: {
+    opacity: 0.7,
+  },
+  uploadBtnText: {
+    ...typography.small,
+    color: colors.primary,
+    fontWeight: '600',
   },
   list: {
     paddingHorizontal: spacing.lg,
