@@ -1,0 +1,17 @@
+node_modules/
+.expo/
+dist/
+web-build/
+.eas/
+
+# Native project output from `expo prebuild`
+android/
+ios/
+
+# Environment files
+.env
+.env.local
+
+# Misc
+.DS_Store
+*.log

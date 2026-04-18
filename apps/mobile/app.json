@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "ComfyRemote",
+    "slug": "comfyremote-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "scheme": "comfyremote",
+    "splash": {
+      "backgroundColor": "#0b0b0e",
+      "resizeMode": "contain"
+    },
+    "android": {
+      "package": "com.comfyremote.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0b0e"
+      },
+      "permissions": [
+        "READ_MEDIA_IMAGES",
+        "WRITE_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ComfyRemote 需要读取相册来选择输入图片。"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "ComfyRemote 需要写入相册来保存生成结果。",
+          "savePhotosPermission": "ComfyRemote 需要保存生成结果到你的相册。"
+        }
+      ]
+    ]
+  }
+}

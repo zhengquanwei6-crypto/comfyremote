@@ -1,0 +1,53 @@
+{
+  "params": [
+    {
+      "key": "input_image",
+      "label": "输入图片",
+      "type": "asset",
+      "assetKind": "INPUT",
+      "required": true,
+      "description": "The source image to edit. Will be scaled to ~1 megapixel before encoding.",
+      "bind": { "node": "78", "input": "image" }
+    },
+    {
+      "key": "prompt",
+      "label": "编辑指令 (正向)",
+      "type": "string",
+      "multiline": true,
+      "required": true,
+      "placeholder": "e.g. Change the background to a sunny beach",
+      "description": "What you want the model to do to the input image.",
+      "bind": { "node": "119", "input": "prompt" }
+    },
+    {
+      "key": "negative",
+      "label": "反向提示词",
+      "type": "string",
+      "multiline": true,
+      "default": "ugly, blurry, distorted, artifacts, bad, wrong, low quality, anime, digital art, semirealistic, cartoon, manga, drawing, fake, unreal",
+      "description": "Things to avoid in the edited image.",
+      "bind": { "node": "77", "input": "prompt" }
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "min": 1,
+      "max": 20,
+      "step": 1,
+      "default": 6,
+      "description": "This is a distilled rapid model; 4-8 steps is ideal. More is wasteful.",
+      "bind": { "node": "124", "input": "int" }
+    },
+    {
+      "key": "seed",
+      "label": "种子",
+      "type": "number",
+      "min": 0,
+      "step": 1,
+      "default": 42,
+      "description": "Fix for reproducible output; change for variety.",
+      "bind": { "node": "117", "input": "value" }
+    }
+  ]
+}

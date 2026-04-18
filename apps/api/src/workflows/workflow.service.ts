@@ -1,0 +1,150 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, type WorkflowTemplate } from '@prisma/client';
+
+import {
+  ERROR_CODES,
+  type CreateWorkflowTemplateDto,
+  type ListWorkflowTemplatesQuery,
+  type ListWorkflowTemplatesResponse,
+  type ParamBindings,
+  type ParamSchema,
+  type UpdateWorkflowTemplateDto,
+  type WorkflowGraph,
+  type WorkflowTemplateDetail,
+  type WorkflowTemplateSummary,
+} from '@comfyremote/shared';
+
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class WorkflowService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(
+    createdById: string,
+    dto: CreateWorkflowTemplateDto,
+  ): Promise<WorkflowTemplateDetail> {
+    const row = await this.prisma.workflowTemplate.create({
+      data: {
+        name: dto.name,
+        description: dto.description ?? null,
+        graph: dto.graph as unknown as Prisma.InputJsonValue,
+        paramSchema: dto.paramSchema as unknown as Prisma.InputJsonValue,
+        paramBindings: dto.paramBindings as unknown as Prisma.InputJsonValue,
+        createdById,
+      },
+    });
+    return this.toDetail(row);
+  }
+
+  async list(
+    query: ListWorkflowTemplatesQuery,
+  ): Promise<ListWorkflowTemplatesResponse> {
+    const where: Prisma.WorkflowTemplateWhereInput = {};
+    if (!query.includeInactive) where.isActive = true;
+
+    const rows = await this.prisma.workflowTemplate.findMany({
+      where,
+      take: query.limit + 1,
+      ...(query.cursor ? { skip: 1, cursor: { id: query.cursor } } : {}),
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const hasMore = rows.length > query.limit;
+    const sliced = hasMore ? rows.slice(0, query.limit) : rows;
+    const items = sliced.map((r) => this.toSummary(r));
+    const nextCursor =
+      hasMore && items.length > 0 ? items[items.length - 1].id : null;
+
+    return { items, nextCursor };
+  }
+
+  async findDetail(id: string): Promise<WorkflowTemplateDetail> {
+    const row = await this.prisma.workflowTemplate.findUnique({
+      where: { id },
+    });
+    if (!row) throw this.notFound();
+    return this.toDetail(row);
+  }
+
+  async findForJobSubmission(id: string): Promise<WorkflowTemplate> {
+    const row = await this.prisma.workflowTemplate.findUnique({
+      where: { id },
+    });
+    if (!row || !row.isActive) throw this.notFound();
+    return row;
+  }
+
+  async update(
+    id: string,
+    dto: UpdateWorkflowTemplateDto,
+  ): Promise<WorkflowTemplateDetail> {
+    const existing = await this.prisma.workflowTemplate.findUnique({
+      where: { id },
+    });
+    if (!existing) throw this.notFound();
+
+    const coreChanged =
+      dto.graph !== undefined ||
+      dto.paramSchema !== undefined ||
+      dto.paramBindings !== undefined;
+
+    const data: Prisma.WorkflowTemplateUpdateInput = {};
+    if (dto.name !== undefined) data.name = dto.name;
+    if (dto.description !== undefined) data.description = dto.description;
+    if (dto.graph !== undefined)
+      data.graph = dto.graph as unknown as Prisma.InputJsonValue;
+    if (dto.paramSchema !== undefined)
+      data.paramSchema = dto.paramSchema as unknown as Prisma.InputJsonValue;
+    if (dto.paramBindings !== undefined)
+      data.paramBindings = dto.paramBindings as unknown as Prisma.InputJsonValue;
+    if (dto.isActive !== undefined) data.isActive = dto.isActive;
+    if (coreChanged) data.version = { increment: 1 };
+
+    const row = await this.prisma.workflowTemplate.update({
+      where: { id },
+      data,
+    });
+    return this.toDetail(row);
+  }
+
+  async remove(id: string): Promise<void> {
+    const existing = await this.prisma.workflowTemplate.findUnique({
+      where: { id },
+    });
+    if (!existing) throw this.notFound();
+    await this.prisma.workflowTemplate.update({
+      where: { id },
+      data: { isActive: false },
+    });
+  }
+
+  toSummary(row: WorkflowTemplate): WorkflowTemplateSummary {
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      version: row.version,
+      isActive: row.isActive,
+      createdById: row.createdById,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  toDetail(row: WorkflowTemplate): WorkflowTemplateDetail {
+    return {
+      ...this.toSummary(row),
+      graph: row.graph as unknown as WorkflowGraph,
+      paramSchema: row.paramSchema as unknown as ParamSchema,
+      paramBindings: row.paramBindings as unknown as ParamBindings,
+    };
+  }
+
+  private notFound(): NotFoundException {
+    return new NotFoundException({
+      code: ERROR_CODES.NOT_FOUND,
+      message: 'WorkflowTemplate not found.',
+    });
+  }
+}

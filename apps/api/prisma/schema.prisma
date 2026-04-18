@@ -1,0 +1,163 @@
+// ComfyRemote Prisma schema
+// Frozen contracts:
+//   - All business PKs use cuid()
+//   - User.isActive is the single source of truth for account enable/disable
+//   - AssetType: INPUT / MASK / OUTPUT / THUMBNAIL
+//   - JobStatus: QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED
+//   - WorkflowTemplate.version: Int @default(1); bumped when graph/paramSchema/paramBindings change
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum AssetType {
+  INPUT
+  MASK
+  OUTPUT
+  THUMBNAIL
+}
+
+enum AssetStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  displayName  String?
+  role         Role      @default(USER)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+
+  workflowTemplates WorkflowTemplate[]
+  jobs              Job[]
+  assets            Asset[]
+  auditLogs         AuditLog[]
+
+  @@index([isActive])
+}
+
+model WorkflowTemplate {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  version       Int      @default(1)
+  graph         Json
+  paramSchema   Json
+  paramBindings Json
+  isActive      Boolean  @default(true)
+  createdById   String
+  createdBy     User     @relation(fields: [createdById], references: [id])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  jobs Job[]
+
+  @@index([isActive, createdAt])
+  @@index([createdById])
+}
+
+model Asset {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id])
+  type       AssetType
+  status     AssetStatus @default(PENDING)
+  mimeType   String
+  sizeBytes  Int
+  storageKey String      @unique
+  filename   String
+  width      Int?
+  height     Int?
+  checksum   String?
+  jobId      String?
+  job        Job?        @relation(name: "JobOutputs", fields: [jobId], references: [id])
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  jobInputs JobInput[] @relation("AssetAsJobInput")
+
+  @@index([userId, createdAt])
+  @@index([jobId])
+  @@index([type, status])
+}
+
+model Job {
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation(fields: [userId], references: [id])
+  workflowTemplateId String
+  workflowTemplate   WorkflowTemplate @relation(fields: [workflowTemplateId], references: [id])
+  workflowVersion    Int
+  status             JobStatus        @default(QUEUED)
+  params             Json
+  note               String?
+  comfyPromptId      String?
+  progress           Float            @default(0)
+  currentNode        String?
+  error              String?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  inputs  JobInput[]
+  outputs Asset[]    @relation("JobOutputs")
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([comfyPromptId])
+}
+
+model JobInput {
+  id       String @id @default(cuid())
+  jobId    String
+  job      Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  paramKey String
+  assetId  String
+  asset    Asset  @relation(name: "AssetAsJobInput", fields: [assetId], references: [id])
+
+  @@unique([jobId, paramKey])
+  @@index([assetId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  action     String
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  targetType String?
+  targetId   String?
+  requestId  String?
+  ip         String?
+  userAgent  String?
+  payload    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId])
+}

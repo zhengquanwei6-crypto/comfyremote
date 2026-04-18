@@ -1,0 +1,75 @@
+{
+  "params": [
+    {
+      "key": "prompt",
+      "label": "正向提示词",
+      "type": "string",
+      "multiline": true,
+      "required": true,
+      "placeholder": "beautiful scenery nature glass bottle landscape, purple galaxy bottle",
+      "description": "What you want to generate.",
+      "bind": { "node": "6", "input": "text" }
+    },
+    {
+      "key": "negative",
+      "label": "反向提示词",
+      "type": "string",
+      "multiline": true,
+      "default": "text, watermark",
+      "description": "Things to avoid in the output.",
+      "bind": { "node": "7", "input": "text" }
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "min": 1,
+      "max": 80,
+      "step": 1,
+      "default": 20,
+      "description": "More steps = higher quality, slower.",
+      "bind": { "node": "3", "input": "steps" }
+    },
+    {
+      "key": "cfg",
+      "label": "CFG scale",
+      "type": "number",
+      "min": 1,
+      "max": 30,
+      "step": 0.5,
+      "default": 8,
+      "description": "How strictly the model follows the prompt.",
+      "bind": { "node": "3", "input": "cfg" }
+    },
+    {
+      "key": "seed",
+      "label": "种子",
+      "type": "number",
+      "min": 0,
+      "step": 1,
+      "default": 42,
+      "description": "Fix to get reproducible outputs; change for variety.",
+      "bind": { "node": "3", "input": "seed" }
+    },
+    {
+      "key": "width",
+      "label": "宽",
+      "type": "number",
+      "min": 256,
+      "max": 1536,
+      "step": 64,
+      "default": 512,
+      "bind": { "node": "5", "input": "width" }
+    },
+    {
+      "key": "height",
+      "label": "高",
+      "type": "number",
+      "min": 256,
+      "max": 1536,
+      "step": 64,
+      "default": 512,
+      "bind": { "node": "5", "input": "height" }
+    }
+  ]
+}

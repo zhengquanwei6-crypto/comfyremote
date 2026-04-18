@@ -1,0 +1,31 @@
+{
+  "name": "comfyremote",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20.11.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "build:shared": "pnpm --filter @comfyremote/shared run build",
+    "dev:shared": "pnpm --filter @comfyremote/shared run dev",
+    "dev:api": "pnpm --filter @comfyremote/api run dev",
+    "dev:web": "pnpm --filter @comfyremote/web run dev",
+    "dev": "pnpm build:shared && pnpm -r --parallel --filter !@comfyremote/shared run dev",
+    "build": "pnpm build:shared && pnpm -r --filter !@comfyremote/shared run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "pnpm -r run lint",
+    "prisma:generate": "pnpm --filter @comfyremote/api run prisma:generate",
+    "prisma:migrate": "pnpm --filter @comfyremote/api run prisma:migrate",
+    "prisma:deploy": "pnpm --filter @comfyremote/api run prisma:deploy",
+    "prisma:seed": "pnpm --filter @comfyremote/api run prisma:seed",
+    "prisma:studio": "pnpm --filter @comfyremote/api run prisma:studio",
+    "db:up": "docker compose up -d postgres redis minio",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d postgres redis minio"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
