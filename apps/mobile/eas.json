@@ -1,0 +1,38 @@
+{
+  "cli": {
+    "version": ">= 10.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "base": {
+      "node": "20.18.0",
+      "env": {
+        "EXPO_NO_DOTENV": "1"
+      }
+    },
+    "preview": {
+      "extends": "base",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "API_BASE_URL": "https://api.jellybook.xyz/api/v1",
+        "API_WS_URL": "wss://api.jellybook.xyz/ws"
+      }
+    },
+    "production": {
+      "extends": "base",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "API_BASE_URL": "https://api.jellybook.xyz/api/v1",
+        "API_WS_URL": "wss://api.jellybook.xyz/ws"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}
