@@ -92,13 +92,17 @@ export class WorkflowController {
   list(
     @Query(new ZodValidationPipe(listWorkflowTemplatesQuerySchema))
     query: ListWorkflowTemplatesQuery,
+    @CurrentUser() user: Me,
   ): Promise<ListWorkflowTemplatesResponse> {
-    return this.workflows.list(query);
+    return this.workflows.list(query, user);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string): Promise<WorkflowTemplateDetail> {
-    return this.workflows.findDetail(id);
+  findOne(
+    @Param('id') id: string,
+    @CurrentUser() user: Me,
+  ): Promise<WorkflowTemplateDetail> {
+    return this.workflows.findDetail(id, user);
   }
 
   @Patch(':id')

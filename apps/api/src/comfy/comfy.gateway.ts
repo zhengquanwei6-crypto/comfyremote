@@ -23,31 +23,32 @@ export interface ComfyHistoryEntry {
  * Thin HTTP client for a single ComfyUI instance. Not a NestJS WebSocket
  * Gateway — "Gateway" here in the DDD sense of "anti-corruption layer at
  * the boundary". Consumed by JobProcessor.
+ *
+ * Stateless: every method takes an explicit `baseUrl` because ComfyUI
+ * endpoint resolution is per-user at runtime (see `SettingsService`).
  */
 @Injectable()
 export class ComfyGateway {
   private readonly logger = new Logger(ComfyGateway.name);
-  private readonly baseUrl: string;
   private readonly timeoutMs: number;
 
   constructor(config: ConfigService<AppEnv, true>) {
-    this.baseUrl = config.get('COMFYUI_BASE_URL', { infer: true }).replace(/\/+$/, '');
     this.timeoutMs = config.get('COMFYUI_TIMEOUT_MS', { infer: true });
   }
 
-  getBaseUrl(): string {
-    return this.baseUrl;
+  private normalize(baseUrl: string): string {
+    return baseUrl.replace(/\/+$/, '');
   }
 
   /**
    * Submit a prompt (graph). Returns the comfy prompt id which is then
    * used to correlate progress events and fetch history.
    */
-  async submitPrompt(params: {
-    graph: Record<string, unknown>;
-    clientId: string;
-  }): Promise<ComfyPromptResult> {
-    const res = await this.fetchJson(`${this.baseUrl}/prompt`, {
+  async submitPrompt(
+    baseUrl: string,
+    params: { graph: Record<string, unknown>; clientId: string },
+  ): Promise<ComfyPromptResult> {
+    const res = await this.fetchJson(`${this.normalize(baseUrl)}/prompt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt: params.graph, client_id: params.clientId }),
@@ -64,13 +65,16 @@ export class ComfyGateway {
    * ComfyUI stores the uploaded file under its inputs/ dir; the returned name
    * is what should be referenced by LoadImage-style nodes.
    */
-  async uploadImage(params: {
-    filename: string;
-    mimeType: string;
-    bytes: Buffer;
-    subfolder?: string;
-    overwrite?: boolean;
-  }): Promise<{ name: string; subfolder: string; type: string }> {
+  async uploadImage(
+    baseUrl: string,
+    params: {
+      filename: string;
+      mimeType: string;
+      bytes: Buffer;
+      subfolder?: string;
+      overwrite?: boolean;
+    },
+  ): Promise<{ name: string; subfolder: string; type: string }> {
     const form = new FormData();
     form.append(
       'image',
@@ -81,7 +85,7 @@ export class ComfyGateway {
     form.append('type', 'input');
     if (params.overwrite) form.append('overwrite', 'true');
 
-    const res = await this.fetchJson(`${this.baseUrl}/upload/image`, {
+    const res = await this.fetchJson(`${this.normalize(baseUrl)}/upload/image`, {
       method: 'POST',
       body: form,
     });
@@ -96,8 +100,8 @@ export class ComfyGateway {
    * Fetch the history entry for a specific prompt id. Returns null while
    * the prompt is still pending/running.
    */
-  async getHistory(promptId: string): Promise<ComfyHistoryEntry | null> {
-    const res = await this.fetchJson(`${this.baseUrl}/history/${promptId}`);
+  async getHistory(baseUrl: string, promptId: string): Promise<ComfyHistoryEntry | null> {
+    const res = await this.fetchJson(`${this.normalize(baseUrl)}/history/${promptId}`);
     if (!res.ok) return null;
     const body = (await res.json()) as Record<string, ComfyHistoryEntry>;
     return body?.[promptId] ?? null;
@@ -112,9 +116,9 @@ export class ComfyGateway {
    * Non-throwing: returns false on any network/HTTP failure so callers can
    * still flip the DB status to CANCELLED even when ComfyUI is unreachable.
    */
-  async interruptRunning(): Promise<boolean> {
+  async interruptRunning(baseUrl: string): Promise<boolean> {
     try {
-      const res = await this.fetchJson(`${this.baseUrl}/interrupt`, {
+      const res = await this.fetchJson(`${this.normalize(baseUrl)}/interrupt`, {
         method: 'POST',
       });
       return res.ok;
@@ -126,22 +130,40 @@ export class ComfyGateway {
   /**
    * Download a single output image from ComfyUI.
    */
-  async viewImage(params: {
-    filename: string;
-    subfolder: string;
-    type: string;
-  }): Promise<{ bytes: Buffer; contentType: string | null }> {
+  async viewImage(
+    baseUrl: string,
+    params: {
+      filename: string;
+      subfolder: string;
+      type: string;
+    },
+  ): Promise<{ bytes: Buffer; contentType: string | null }> {
     const q = new URLSearchParams({
       filename: params.filename,
       subfolder: params.subfolder,
       type: params.type,
     });
-    const res = await this.fetchJson(`${this.baseUrl}/view?${q.toString()}`);
+    const res = await this.fetchJson(`${this.normalize(baseUrl)}/view?${q.toString()}`);
     if (!res.ok) {
       throw new Error(`ComfyUI /view failed (${res.status}) for ${params.filename}`);
     }
     const buf = Buffer.from(await res.arrayBuffer());
     return { bytes: buf, contentType: res.headers.get('content-type') };
+  }
+
+  /**
+   * Lightweight reachability probe — used by the settings UI to verify a URL
+   * before saving. Returns the parsed `/system_stats` body on success.
+   */
+  async probe(baseUrl: string): Promise<{ ok: true; stats: unknown } | { ok: false; error: string }> {
+    try {
+      const res = await this.fetchJson(`${this.normalize(baseUrl)}/system_stats`);
+      if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+      const stats = await res.json();
+      return { ok: true, stats };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
   }
 
   private async fetchJson(url: string, init?: RequestInit): Promise<Response> {

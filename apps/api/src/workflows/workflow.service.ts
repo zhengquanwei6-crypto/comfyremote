@@ -59,9 +59,17 @@ export class WorkflowService {
 
   async list(
     query: ListWorkflowTemplatesQuery,
+    user: Me,
   ): Promise<ListWorkflowTemplatesResponse> {
     const where: Prisma.WorkflowTemplateWhereInput = {};
     if (!query.includeInactive) where.isActive = true;
+    // Regular users see their own workflows + shared ones; admins see all.
+    if (user.role !== ROLES.ADMIN) {
+      where.OR = [
+        { createdById: user.id },
+        { isShared: true },
+      ];
+    }
 
     const rows = await this.prisma.workflowTemplate.findMany({
       where,
@@ -79,19 +87,23 @@ export class WorkflowService {
     return { items, nextCursor };
   }
 
-  async findDetail(id: string): Promise<WorkflowTemplateDetail> {
+  async findDetail(id: string, user: Me): Promise<WorkflowTemplateDetail> {
     const row = await this.prisma.workflowTemplate.findUnique({
       where: { id },
     });
     if (!row) throw this.notFound();
+    // Regular users can view their own workflows + shared ones.
+    if (user.role !== ROLES.ADMIN && row.createdById !== user.id && !row.isShared) throw this.notFound();
     return this.toDetail(row);
   }
 
-  async findForJobSubmission(id: string): Promise<WorkflowTemplate> {
+  async findForJobSubmission(id: string, userId: string): Promise<WorkflowTemplate> {
     const row = await this.prisma.workflowTemplate.findUnique({
       where: { id },
     });
     if (!row || !row.isActive) throw this.notFound();
+    // Allow using own workflows or shared workflows.
+    if (row.createdById !== userId && !row.isShared) throw this.notFound();
     return row;
   }
 
@@ -121,6 +133,8 @@ export class WorkflowService {
     if (dto.paramBindings !== undefined)
       data.paramBindings = dto.paramBindings as unknown as Prisma.InputJsonValue;
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
+    // Only admins can toggle sharing.
+    if (dto.isShared !== undefined && user.role === ROLES.ADMIN) data.isShared = dto.isShared;
     if (coreChanged) data.version = { increment: 1 };
 
     const row = await this.prisma.workflowTemplate.update({
@@ -149,6 +163,7 @@ export class WorkflowService {
       description: row.description,
       version: row.version,
       isActive: row.isActive,
+      isShared: row.isShared,
       createdById: row.createdById,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

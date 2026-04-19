@@ -58,6 +58,29 @@ export function WorkflowDetailScreen({
     },
   });
 
+  const shareMutation = useMutation({
+    mutationFn: (isShared: boolean) =>
+      apiFetch<WorkflowTemplateDetail>(`/workflows/${workflowId}`, {
+        method: 'PATCH',
+        body: { isShared },
+      }),
+    onSuccess: () => {
+      haptics.success();
+      toast.success(tplQuery.data?.isShared ? '已取消分享' : '已分享给所有用户');
+      queryClient.invalidateQueries({ queryKey: ['workflow', workflowId] });
+      queryClient.invalidateQueries({ queryKey: ['workflows'] });
+    },
+    onError: (err: unknown) => {
+      haptics.error();
+      toast.error(
+        '操作失败',
+        err instanceof ApiError ? err.message : (err as Error).message,
+      );
+    },
+  });
+
+  const isAdmin = me?.role === ROLES.ADMIN;
+
   // Author (or any admin) may deactivate this template. We show the
   // trash icon in the header card so it's discoverable without taking
   // up vertical space above the form.
@@ -111,28 +134,53 @@ export function WorkflowDetailScreen({
                 ) : null}
                 <Text style={styles.version}>版本 {tplQuery.data.version}</Text>
               </View>
-              {canDelete ? (
-                <Pressable
-                  onPress={() => {
-                    haptics.medium();
-                    confirmDelete();
-                  }}
-                  hitSlop={10}
-                  disabled={deleteMutation.isPending}
-                  style={({ pressed }) => [
-                    styles.deleteBtn,
-                    pressed && styles.deleteBtnPressed,
-                    deleteMutation.isPending && styles.deleteBtnDisabled,
-                  ]}
-                  accessibilityLabel="删除工作流"
-                >
-                  <Ionicons
-                    name="trash-outline"
-                    size={18}
-                    color={colors.destructive}
-                  />
-                </Pressable>
-              ) : null}
+              <View style={styles.actionRow}>
+                {isAdmin ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.medium();
+                      shareMutation.mutate(!tplQuery.data?.isShared);
+                    }}
+                    hitSlop={10}
+                    disabled={shareMutation.isPending}
+                    style={({ pressed }) => [
+                      styles.shareBtn,
+                      tplQuery.data?.isShared && styles.shareBtnActive,
+                      pressed && styles.deleteBtnPressed,
+                      shareMutation.isPending && styles.deleteBtnDisabled,
+                    ]}
+                    accessibilityLabel={tplQuery.data?.isShared ? '取消分享' : '分享给所有用户'}
+                  >
+                    <Ionicons
+                      name={tplQuery.data?.isShared ? 'share' : 'share-outline'}
+                      size={18}
+                      color={tplQuery.data?.isShared ? colors.background : colors.primary}
+                    />
+                  </Pressable>
+                ) : null}
+                {canDelete ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.medium();
+                      confirmDelete();
+                    }}
+                    hitSlop={10}
+                    disabled={deleteMutation.isPending}
+                    style={({ pressed }) => [
+                      styles.deleteBtn,
+                      pressed && styles.deleteBtnPressed,
+                      deleteMutation.isPending && styles.deleteBtnDisabled,
+                    ]}
+                    accessibilityLabel="删除工作流"
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={colors.destructive}
+                    />
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
 
             <Card>
@@ -174,6 +222,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  shareBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(99, 102, 241, 0.1)',
+  },
+  shareBtnActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   deleteBtn: {
     width: 40,

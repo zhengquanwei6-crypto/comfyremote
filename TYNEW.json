@@ -1,0 +1,290 @@
+{
+  "8": {
+    "inputs": {
+      "samples": [
+        "121",
+        1
+      ],
+      "vae": [
+        "118",
+        2
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE解码"
+    }
+  },
+  "66": {
+    "inputs": {
+      "shift": 3,
+      "model": [
+        "103",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingAuraFlow",
+    "_meta": {
+      "title": "模型采样算法AuraFlow"
+    }
+  },
+  "75": {
+    "inputs": {
+      "strength": 1,
+      "model": [
+        "66",
+        0
+      ]
+    },
+    "class_type": "CFGNorm",
+    "_meta": {
+      "title": "CFG 常规模式"
+    }
+  },
+  "77": {
+    "inputs": {
+      "prompt": "ugly, blurry, distorted, artifacts, bad, wrong, low quality, anime, digital art, semirealistic, cartoon, manga, drawing, fake, unreal, ",
+      "clip": [
+        "103",
+        1
+      ],
+      "vae": [
+        "118",
+        2
+      ],
+      "image": [
+        "78",
+        0
+      ]
+    },
+    "class_type": "TextEncodeQwenImageEdit",
+    "_meta": {
+      "title": "千问图像文字编辑"
+    }
+  },
+  "78": {
+    "inputs": {
+      "image": "fb48a460f334e05081c8da6dc51bc6ee.jpg"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "88": {
+    "inputs": {
+      "pixels": [
+        "93",
+        0
+      ],
+      "vae": [
+        "118",
+        2
+      ]
+    },
+    "class_type": "VAEEncode",
+    "_meta": {
+      "title": "VAE编码"
+    }
+  },
+  "93": {
+    "inputs": {
+      "upscale_method": "lanczos",
+      "megapixels": 1,
+      "resolution_steps": 1,
+      "image": [
+        "78",
+        0
+      ]
+    },
+    "class_type": "ImageScaleToTotalPixels",
+    "_meta": {
+      "title": "缩放图像（像素）"
+    }
+  },
+  "102": {
+    "inputs": {
+      "filename": "%time_%basemodelname_%seed",
+      "path": "qwen_edit/%date",
+      "extension": "webp",
+      "lossless_webp": false,
+      "quality_jpeg_or_webp": 100,
+      "optimize_png": false,
+      "embed_workflow": true,
+      "save_workflow_as_json": false,
+      "counter": 0,
+      "time_format": "%Y-%m-%d-%H%M%S",
+      "show_preview": true,
+      "images": [
+        "8",
+        0
+      ],
+      "metadata": [
+        "106",
+        0
+      ]
+    },
+    "class_type": "Image Saver Simple",
+    "_meta": {
+      "title": "Image Saver Simple"
+    }
+  },
+  "103": {
+    "inputs": {
+      "PowerLoraLoaderHeaderWidget": {
+        "type": "PowerLoraLoaderHeaderWidget"
+      },
+      "lora_1": {
+        "on": false,
+        "lora": "qwen_edit\\next-scene_lora-v2-3000.safetensors",
+        "strength": 1
+      },
+      "➕ Add Lora": "",
+      "model": [
+        "118",
+        0
+      ],
+      "clip": [
+        "118",
+        1
+      ]
+    },
+    "class_type": "Power Lora Loader (rgthree)",
+    "_meta": {
+      "title": "权重Lora加载器"
+    }
+  },
+  "106": {
+    "inputs": {
+      "modelname": [
+        "123",
+        0
+      ],
+      "positive": "unknown",
+      "negative": "unknown",
+      "width": 512,
+      "height": 512,
+      "seed_value": [
+        "117",
+        0
+      ],
+      "steps": [
+        "124",
+        0
+      ],
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler_name": "beta57",
+      "denoise": 1,
+      "clip_skip": 0,
+      "additional_hashes": "",
+      "download_civitai_data": true,
+      "easy_remix": true,
+      "custom": ""
+    },
+    "class_type": "Image Saver Metadata",
+    "_meta": {
+      "title": "Image Saver Metadata"
+    }
+  },
+  "117": {
+    "inputs": {
+      "value": 0
+    },
+    "class_type": "PrimitiveInt",
+    "_meta": {
+      "title": "Seed"
+    }
+  },
+  "118": {
+    "inputs": {
+      "ckpt_name": "Qwen-Rapid-AIO-NSFW-v11.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Checkpoint大模型加载器(简易)"
+    }
+  },
+  "119": {
+    "inputs": {
+      "prompt": "Take off all her clothes, make her completely naked. Remove all watermarks",
+      "clip": [
+        "103",
+        1
+      ],
+      "vae": [
+        "118",
+        2
+      ],
+      "image1": [
+        "78",
+        0
+      ]
+    },
+    "class_type": "TextEncodeQwenImageEditPlus",
+    "_meta": {
+      "title": "千问图像文字编辑-强化版"
+    }
+  },
+  "121": {
+    "inputs": {
+      "eta": 0.5,
+      "sampler_name": "linear/euler",
+      "scheduler": "simple",
+      "steps": [
+        "124",
+        0
+      ],
+      "steps_to_run": -1,
+      "denoise": 1,
+      "cfg": 1,
+      "seed": [
+        "117",
+        0
+      ],
+      "sampler_mode": "standard",
+      "bongmath": true,
+      "model": [
+        "75",
+        0
+      ],
+      "positive": [
+        "119",
+        0
+      ],
+      "negative": [
+        "77",
+        0
+      ],
+      "latent_image": [
+        "88",
+        0
+      ]
+    },
+    "class_type": "ClownsharKSampler_Beta",
+    "_meta": {
+      "title": "ClownShark采样器（Beta）"
+    }
+  },
+  "123": {
+    "inputs": {
+      "value": [
+        "118",
+        0
+      ]
+    },
+    "class_type": "Any to String (Image Saver)",
+    "_meta": {
+      "title": "Any to String (Image Saver)"
+    }
+  },
+  "124": {
+    "inputs": {
+      "int": 6
+    },
+    "class_type": "Int Literal (Image Saver)",
+    "_meta": {
+      "title": "Int Literal (Image Saver)"
+    }
+  }
+}

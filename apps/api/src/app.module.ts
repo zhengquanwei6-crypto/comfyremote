@@ -17,6 +17,7 @@ import { HealthController } from './health/health.controller';
 import { JobModule } from './jobs/job.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { SettingsModule } from './settings/settings.module';
 import { StorageModule } from './storage/storage.module';
 import { UserModule } from './user/user.module';
 import { WorkflowModule } from './workflows/workflow.module';
@@ -60,6 +61,7 @@ import { WsModule } from './ws/ws.module';
     ComfyModule,
     WsModule,
     JobModule,
+    SettingsModule,
   ],
   controllers: [HealthController],
   providers: [

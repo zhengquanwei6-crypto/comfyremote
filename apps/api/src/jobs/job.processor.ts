@@ -20,6 +20,7 @@ import {
 import { ComfyGateway } from '../comfy/comfy.gateway';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { SettingsService } from '../settings/settings.service';
 import { StorageService } from '../storage/storage.service';
 import { EventsGateway } from '../ws/events.gateway';
 
@@ -41,6 +42,7 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly comfy: ComfyGateway,
     private readonly jobs: JobService,
     private readonly ws: EventsGateway,
+    private readonly settings: SettingsService,
   ) {}
 
   onModuleInit(): void {
@@ -72,6 +74,12 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
       if (!job) throw new Error(`job ${jobId} not found`);
       ownerId = job.userId;
 
+      // Resolve the ComfyUI endpoint for this job's owner: user override →
+      // system default → env fallback. Pinned for the whole run so a concurrent
+      // settings change can't split a single job across two backends.
+      const comfyBaseUrl = await this.settings.resolveBaseUrlForUser(ownerId);
+      this.logger.log(`job=${jobId} owner=${ownerId} comfy=${comfyBaseUrl}`);
+
       const template = job.workflowTemplate;
       const graph = template.graph as unknown as WorkflowGraph;
       const bindings = template.paramBindings as unknown as ParamBindings;
@@ -92,7 +100,7 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
           );
         }
         const bytes = await this.storage.getObjectBytes(asset.storageKey);
-        const uploaded = await this.comfy.uploadImage({
+        const uploaded = await this.comfy.uploadImage(comfyBaseUrl, {
           filename: this.safeUploadName(asset),
           mimeType: asset.mimeType,
           bytes,
@@ -121,7 +129,7 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
 
       // 3) Submit to ComfyUI
       const clientId = `comfyremote-${jobId}-${randomUUID()}`;
-      const result = await this.comfy.submitPrompt({
+      const result = await this.comfy.submitPrompt(comfyBaseUrl, {
         graph: prepared as Record<string, unknown>,
         clientId,
       });
@@ -133,12 +141,12 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
       this.broadcastStatus(ownerId, jobId, JOB_STATUSES.RUNNING, result.prompt_id, null);
 
       // 4) Poll /history for completion
-      const outputs = await this.waitForCompletion(jobId, ownerId, result.prompt_id);
+      const outputs = await this.waitForCompletion(jobId, ownerId, result.prompt_id, comfyBaseUrl);
 
       // 5) Persist outputs to S3 as OUTPUT assets
       const outputAssetIds: string[] = [];
       for (const out of outputs) {
-        const asset = await this.persistOutput(ownerId, jobId, out);
+        const asset = await this.persistOutput(ownerId, jobId, out, comfyBaseUrl);
         outputAssetIds.push(asset.id);
       }
 
@@ -171,11 +179,12 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
     jobId: string,
     ownerId: string,
     promptId: string,
+    comfyBaseUrl: string,
   ): Promise<Array<{ filename: string; subfolder: string; type: string; mimeType: string }>> {
     const started = Date.now();
     let lastProgress = 0;
     while (Date.now() - started < POLL_MAX_MS) {
-      const history = await this.comfy.getHistory(promptId);
+      const history = await this.comfy.getHistory(comfyBaseUrl, promptId);
       if (history) {
         if (history.status?.status_str === 'error') {
           const msg = this.extractComfyError(history);
@@ -243,8 +252,9 @@ export class JobProcessor implements OnModuleInit, OnModuleDestroy {
     userId: string,
     jobId: string,
     out: { filename: string; subfolder: string; type: string; mimeType: string },
+    comfyBaseUrl: string,
   ): Promise<PrismaAsset> {
-    const { bytes, contentType } = await this.comfy.viewImage({
+    const { bytes, contentType } = await this.comfy.viewImage(comfyBaseUrl, {
       filename: out.filename,
       subfolder: out.subfolder,
       type: out.type,

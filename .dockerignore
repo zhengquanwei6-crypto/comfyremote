@@ -1,0 +1,35 @@
+# Applied for any Docker build with repo root as context (incl. deploy/Dockerfile).
+# Keeps local dev artifacts out of the image so tsc/prisma rebuild from source.
+
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/.cache
+**/coverage
+**/.git
+**/.idea
+**/.vscode
+
+# Incremental build caches that would otherwise trick tsc into skipping emit.
+**/*.tsbuildinfo
+
+# Env files and secrets
+**/.env
+**/.env.*
+deploy/.env.prod
+deploy/cloudflared.log
+
+# Logs
+**/*.log
+
+# Platform outputs we never want in the API image
+apps/mobile
+*.apk
+ComfyRemote-release.apk
+examples
+
+# One-off local files
+token.txt
+assetid.txt
+*.dump

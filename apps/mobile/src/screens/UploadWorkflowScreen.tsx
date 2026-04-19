@@ -568,7 +568,7 @@ function ReviewRow({
             />
           </View>
           <View style={styles.editCell}>
-            <Text style={styles.editLabel}>Key</Text>
+            <Text style={styles.editLabel}>字段标识</Text>
             <TextInput
               style={styles.editInput}
               value={item.key}

@@ -1,21 +1,41 @@
 'use client';
 
-import type { ListWorkflowTemplatesResponse } from '@comfyremote/shared';
-import { useQuery } from '@tanstack/react-query';
+import type { ListWorkflowTemplatesResponse, WorkflowTemplateSummary } from '@comfyremote/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Share2 } from 'lucide-react';
 import Link from 'next/link';
 import * as React from 'react';
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { apiFetch } from '@/lib/api-client';
+import { useAuthStore } from '@/lib/stores/auth-store';
+import { toast } from '@/lib/stores/toast-store';
 
 export default function WorkflowsListPage() {
+  const me = useAuthStore((s) => s.me);
+  const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: ['workflows'],
     queryFn: () =>
       apiFetch<ListWorkflowTemplatesResponse>('/workflows', {
         query: { limit: 50 },
       }),
+  });
+
+  const shareMutation = useMutation({
+    mutationFn: ({ id, isShared }: { id: string; isShared: boolean }) =>
+      apiFetch<WorkflowTemplateSummary>(`/workflows/${id}`, {
+        method: 'PATCH',
+        body: { isShared },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workflows'] });
+      toast.success('Sharing updated');
+    },
+    onError: (err: Error) => toast.error('Failed', err.message),
   });
 
   return (
@@ -36,12 +56,15 @@ export default function WorkflowsListPage() {
 
       <div className="space-y-3">
         {query.data?.items.map((wf) => (
-          <Link key={wf.id} href={`/workflows/${wf.id}`}>
-            <Card className="hover:border-primary/50 transition-colors">
+          <Card key={wf.id} className="hover:border-primary/50 transition-colors">
+            <Link href={`/workflows/${wf.id}`}>
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="text-base">{wf.name}</CardTitle>
-                  <Badge variant="secondary">v{wf.version}</Badge>
+                  <div className="flex gap-1.5">
+                    {wf.isShared && <Badge variant="default">Shared</Badge>}
+                    <Badge variant="secondary">v{wf.version}</Badge>
+                  </div>
                 </div>
                 {wf.description && (
                   <CardDescription>{wf.description}</CardDescription>
@@ -50,8 +73,24 @@ export default function WorkflowsListPage() {
               <CardContent className="pt-0 text-xs text-muted-foreground">
                 Updated {new Date(wf.updatedAt).toLocaleString()}
               </CardContent>
-            </Card>
-          </Link>
+            </Link>
+            {me?.role === 'ADMIN' && (
+              <CardContent className="pt-0 pb-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={shareMutation.isPending}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    shareMutation.mutate({ id: wf.id, isShared: !wf.isShared });
+                  }}
+                >
+                  <Share2 className="mr-1 h-3.5 w-3.5" />
+                  {wf.isShared ? 'Unshare' : 'Share to all'}
+                </Button>
+              </CardContent>
+            )}
+          </Card>
         ))}
         {query.data && query.data.items.length === 0 && (
           <p className="text-sm text-muted-foreground">

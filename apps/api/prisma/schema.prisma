@@ -48,6 +48,10 @@ model User {
   displayName  String?
   role         Role      @default(USER)
   isActive     Boolean   @default(true)
+  // Per-user ComfyUI override. When NULL, falls back to SystemSetting("comfy")
+  // and then the env var COMFYUI_BASE_URL. WebSocket URL is derived by
+  // swapping scheme and appending /ws.
+  comfyBaseUrl String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   lastLoginAt  DateTime?
@@ -60,6 +64,16 @@ model User {
   @@index([isActive])
 }
 
+// Singleton-ish key/value table for runtime system configuration.
+// Currently used keys:
+//   - "comfy"  → { baseUrl: string }
+model SystemSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+}
+
 model WorkflowTemplate {
   id            String   @id @default(cuid())
   name          String
@@ -69,6 +83,7 @@ model WorkflowTemplate {
   paramSchema   Json
   paramBindings Json
   isActive      Boolean  @default(true)
+  isShared      Boolean  @default(false)
   createdById   String
   createdBy     User     @relation(fields: [createdById], references: [id])
   createdAt     DateTime @default(now())
@@ -78,6 +93,7 @@ model WorkflowTemplate {
 
   @@index([isActive, createdAt])
   @@index([createdById])
+  @@index([isShared, isActive])
 }
 
 model Asset {

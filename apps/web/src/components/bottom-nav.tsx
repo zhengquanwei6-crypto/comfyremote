@@ -1,20 +1,26 @@
 'use client';
 
-import { Home, List, User } from 'lucide-react';
+import { Home, List, Shield, User } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as React from 'react';
 
 import { cn } from '@/lib/utils';
+import { useAuthStore } from '@/lib/stores/auth-store';
 
-const items = [
+const baseItems = [
   { href: '/workflows', label: 'Workflows', icon: Home },
   { href: '/jobs', label: 'Jobs', icon: List },
   { href: '/profile', label: 'Profile', icon: User },
 ];
 
+const adminItem = { href: '/admin/users', label: 'Admin', icon: Shield };
+
 export function BottomNav() {
   const pathname = usePathname();
+  const me = useAuthStore((s) => s.me);
+  const items = me?.role === 'ADMIN' ? [...baseItems, adminItem] : baseItems;
+
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 backdrop-blur safe-pb">
       <ul className="mx-auto flex max-w-xl items-stretch">

@@ -1,0 +1,15 @@
+﻿# Paste this node under proxies: in your mihomo/Clash Meta config.
+# Use this only in Clash Meta, or only in WireGuard, not both at the same time.
+- name: "Vultr-WireGuard"
+  type: wireguard
+  ip: 10.0.0.3
+  private-key: ADvZAQAuaOO1yPHIYxTlzTeowmyQau53gbDni3qz7W4=
+  peers:
+    - server: 202.182.102.34
+      port: 51820
+      public-key: lbzR1QmbIoRIuqOZPX8xP85DiqE8pf/qloHOidN+aiU=
+      allowed-ips: ['0.0.0.0/0']
+  udp: true
+  mtu: 1280
+  remote-dns-resolve: true
+  dns: ['1.1.1.1', '8.8.8.8']

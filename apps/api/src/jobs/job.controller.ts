@@ -70,7 +70,7 @@ export class JobController {
     @Query(new ZodValidationPipe(listJobsQuerySchema)) query: ListJobsQuery,
     @CurrentUser() user: Me,
   ): Promise<ListJobsResponse> {
-    return this.jobs.list(user.id, query);
+    return this.jobs.list(user, query);
   }
 
   @Get(':id')

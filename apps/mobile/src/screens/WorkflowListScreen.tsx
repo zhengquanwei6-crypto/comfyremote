@@ -67,6 +67,20 @@ export function WorkflowListScreen({ navigation }: TabsScreenProps<'Workflows'>)
         <Pressable
           onPress={() => {
             haptics.selection();
+            navigation.navigate('Settings');
+          }}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.iconBtn,
+            pressed && styles.iconBtnPressed,
+          ]}
+          accessibilityLabel="设置"
+        >
+          <Ionicons name="settings-outline" size={20} color={colors.muted} />
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            haptics.selection();
             clear();
           }}
           hitSlop={8}
@@ -121,9 +135,16 @@ export function WorkflowListScreen({ navigation }: TabsScreenProps<'Workflows'>)
             >
               <Card delay={index * 60}>
                 <View style={styles.card}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {item.name}
-                  </Text>
+                  <View style={styles.cardTitleRow}>
+                    <Text style={[styles.name, { flex: 1 }]} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    {item.isShared ? (
+                      <View style={styles.sharedBadge}>
+                        <Text style={styles.sharedBadgeText}>已分享</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   {item.description ? (
                     <Text style={styles.desc} numberOfLines={2}>
                       {item.description}
@@ -202,6 +223,16 @@ const styles = StyleSheet.create({
   uploadBtnPressed: {
     opacity: 0.7,
   },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.full,
+  },
+  iconBtnPressed: {
+    opacity: 0.6,
+  },
   uploadBtnText: {
     ...typography.small,
     color: colors.primary,
@@ -235,6 +266,23 @@ const styles = StyleSheet.create({
   card: {
     padding: spacing.lg,
     gap: spacing.xs,
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  sharedBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: colors.primary,
+  },
+  sharedBadgeText: {
+    ...typography.small,
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '600',
   },
   name: {
     ...typography.h3,

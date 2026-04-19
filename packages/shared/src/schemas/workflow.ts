@@ -142,6 +142,7 @@ export const updateWorkflowTemplateDtoSchema = z
     paramSchema: paramSchemaSchema.optional(),
     paramBindings: paramBindingsSchema.optional(),
     isActive: z.boolean().optional(),
+    isShared: z.boolean().optional(),
   })
   .strict()
   .superRefine((dto, ctx) => crossCheckBindings(dto, ctx));
@@ -168,6 +169,7 @@ export interface WorkflowTemplateSummary {
   description: string | null;
   version: number;
   isActive: boolean;
+  isShared: boolean;
   createdById: string;
   createdAt: string;
   updatedAt: string;

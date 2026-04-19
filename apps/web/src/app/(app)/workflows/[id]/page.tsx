@@ -12,7 +12,7 @@ import { apiFetch } from '@/lib/api-client';
 
 export default function WorkflowDetailPage() {
   const params = useParams<{ id: string }>();
-  const id = params.id;
+  const id = params?.id ?? '';
   const searchParams = useSearchParams();
   // `?from=<jobId>` — used by the Resubmit button on a finished job to
   // carry scalar parameter values (prompt, seed, steps, …) over to this

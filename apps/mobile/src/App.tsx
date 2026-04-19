@@ -18,6 +18,7 @@ import { useAuthStore } from './lib/stores/auth-store';
 import { JobDetailScreen } from './screens/JobDetailScreen';
 import { JobListScreen } from './screens/JobListScreen';
 import { LoginScreen } from './screens/LoginScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { UploadWorkflowScreen } from './screens/UploadWorkflowScreen';
 import { WorkflowDetailScreen } from './screens/WorkflowDetailScreen';
 import { WorkflowListScreen } from './screens/WorkflowListScreen';
@@ -157,6 +158,11 @@ function AppShell() {
         name="UploadWorkflow"
         component={UploadWorkflowScreen}
         options={{ title: '上传工作流' }}
+      />
+      <Stack.Screen
+        name="Settings"
+        component={SettingsScreen}
+        options={{ title: '设置' }}
       />
     </Stack.Navigator>
   );

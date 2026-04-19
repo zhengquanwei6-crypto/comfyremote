@@ -10,3 +10,5 @@ export * from './schemas/auth';
 export * from './schemas/workflow';
 export * from './schemas/asset';
 export * from './schemas/job';
+export * from './schemas/settings';
+export * from './schemas/admin';

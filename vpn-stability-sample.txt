@@ -1,0 +1,114 @@
+VPN stability sample started 2026-04-19T15:48:32.3046739+08:00
+=== Route / Interface ===
+
+ifIndex DestinationPrefix NextHop     RouteMetric ifMetric PolicyStore
+------- ----------------- -------     ----------- -------- -----------
+20      0.0.0.0/0         198.18.0.2            0          ActiveStore
+12      0.0.0.0/0         192.168.1.1           0 25       ActiveStore
+
+
+
+
+Name InterfaceDescription                    Status LinkSpeed
+---- --------------------                    ------ ---------
+以太网  Realtek Gaming 2.5GbE Family Controller Up     1 Gbps   
+本地连接 TAP-Windows Adapter V9                  Up     1 Gbps   
+Meta Meta Tunnel                             Up     100 Gbps 
+
+
+
+=== Exit IP ===
+35.74.0.38
+=== Ping VPN gateway 10.0.0.1 ===
+
+Pinging 10.0.0.1 with 32 bytes of data:
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time=1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time=1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time=1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+Reply from 10.0.0.1: bytes=32 time<1ms TTL=64
+
+Ping statistics for 10.0.0.1:
+    Packets: Sent = 30, Received = 30, Lost = 0 (0% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 0ms, Maximum = 1ms, Average = 0ms
+=== Ping 1.1.1.1 through VPN ===
+
+Pinging 1.1.1.1 with 32 bytes of data:
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time=1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time=1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time=1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time=1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+Reply from 1.1.1.1: bytes=32 time<1ms TTL=64
+
+Ping statistics for 1.1.1.1:
+    Packets: Sent = 30, Received = 30, Lost = 0 (0% loss),
+Approximate round trip times in milli-seconds:
+    Minimum = 0ms, Maximum = 1ms, Average = 0ms
+=== Download samples Cloudflare 10MB ===
+2026-04-19T15:49:34.8327675+08:00 sample=1 bytes=10000000 speed_Bps=8965441 total=1.115394s http=200
+2026-04-19T15:49:38.9829074+08:00 sample=2 bytes=10000000 speed_Bps=9470611 total=1.055898s http=200
+2026-04-19T15:49:43.0585639+08:00 sample=3 bytes=10000000 speed_Bps=9787723 total=1.021688s http=200
+2026-04-19T15:49:47.1801729+08:00 sample=4 bytes=10000000 speed_Bps=9968618 total=1.003148s http=200
+2026-04-19T15:49:51.2190202+08:00 sample=5 bytes=10000000 speed_Bps=10639588 total=0.939886s http=200
+2026-04-19T15:49:55.1832500+08:00 sample=6 bytes=10000000 speed_Bps=10022058 total=0.997799s http=200
+2026-04-19T15:49:59.2039723+08:00 sample=7 bytes=10000000 speed_Bps=9425292 total=1.060975s http=200
+2026-04-19T15:50:03.2864512+08:00 sample=8 bytes=10000000 speed_Bps=10066509 total=0.993393s http=200
+2026-04-19T15:50:07.2954002+08:00 sample=9 bytes=10000000 speed_Bps=10895608 total=0.917801s http=200
+2026-04-19T15:50:11.2398029+08:00 sample=10 bytes=10000000 speed_Bps=10592367 total=0.944076s http=200
+=== Upload samples Cloudflare 1MB ===
+2026-04-19T15:50:15.2375237+08:00 sample=1 bytes=1000000 speed_Bps=328357 total=3.045463s http=200
+2026-04-19T15:50:21.3198465+08:00 sample=2 bytes=1000000 speed_Bps=264685 total=3.778063s http=200
+2026-04-19T15:50:28.1223537+08:00 sample=3 bytes=1000000 speed_Bps=249449 total=4.008834s http=200
+2026-04-19T15:50:35.1544479+08:00 sample=4 bytes=1000000 speed_Bps=268207 total=3.728452s http=200
+2026-04-19T15:50:41.9157694+08:00 sample=5 bytes=1000000 speed_Bps=286658 total=3.488467s http=200

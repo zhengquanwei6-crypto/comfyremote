@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0e" />
+  <title>Cloud Studio 控制面板</title>
+  <style>
+    :root {
+      --bg: #0b0b0e;
+      --card: #14141a;
+      --card-alt: #1c1c24;
+      --border: #26262f;
+      --border-strong: #3a3a45;
+      --fg: #f5f5f7;
+      --muted: #a1a1aa;
+      --muted-strong: #d4d4d8;
+      --primary: #6366f1;
+      --primary-fg: #ffffff;
+      --destructive: #ef4444;
+      --success: #10b981;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                   "Microsoft YaHei", Roboto, sans-serif;
+      font-size: 15px; line-height: 1.5;
+      -webkit-text-size-adjust: 100%;
+    }
+    header {
+      padding: max(env(safe-area-inset-top), 14px) 16px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px;
+    }
+    header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+    header .subtitle { font-size: 12px; color: var(--muted); }
+    main { padding: 14px 16px max(env(safe-area-inset-bottom), 24px); }
+    section { margin-bottom: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .card h2 {
+      font-size: 14px; font-weight: 600;
+      margin: 0 0 4px;
+      color: var(--fg);
+    }
+    .card .meta {
+      font-size: 12px; color: var(--muted); font-family: ui-monospace, Menlo, monospace;
+      word-break: break-all;
+    }
+    .card .spec {
+      font-size: 11px; color: var(--muted-strong);
+      margin-top: 4px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      appearance: none; border: 0;
+      padding: 8px 14px; border-radius: 8px;
+      font-size: 13px; font-weight: 600;
+      cursor: pointer; color: var(--primary-fg);
+      background: var(--primary);
+      min-height: 36px;
+    }
+    .btn:active { opacity: 0.75; }
+    .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+    .btn.secondary { background: var(--card-alt); color: var(--fg); border: 1px solid var(--border); }
+    .btn.destructive { background: var(--destructive); }
+    .btn.ghost { background: transparent; color: var(--muted-strong); border: 1px solid var(--border); }
+    .btn.success { background: var(--success); }
+    input[type=text], input[type=password], textarea {
+      width: 100%; box-sizing: border-box;
+      background: var(--card); color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 60px; }
+    input:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+    label { display: block; font-size: 12px; color: var(--muted-strong); margin-bottom: 4px; font-weight: 600; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 600;
+    }
+    .badge.running { background: rgba(16, 185, 129, 0.15); color: var(--success); }
+    .badge.stopped { background: rgba(161, 161, 170, 0.15); color: var(--muted-strong); }
+    .badge.other   { background: rgba(245, 158, 11, 0.15); color: var(--warning); }
+    #toast {
+      position: fixed;
+      left: 16px; right: 16px;
+      bottom: calc(env(safe-area-inset-bottom) + 16px);
+      background: var(--card-alt);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+      transform: translateY(120%);
+      transition: transform 0.18s ease, opacity 0.18s ease;
+      opacity: 0; pointer-events: none;
+      z-index: 999;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+    #toast.success { border-color: var(--success); }
+    #toast.error { border-color: var(--destructive); }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .empty { color: var(--muted); text-align: center; padding: 28px 12px; font-size: 13px; }
+    .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--muted); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.6s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .link { color: var(--primary); text-decoration: none; font-size: 12px; word-break: break-all; }
+    .link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Cloud Studio</h1>
+      <div class="subtitle" id="envline">未登录</div>
+    </div>
+    <div class="row">
+      <button class="btn ghost" id="refreshBtn" title="刷新">&#8635;</button>
+      <button class="btn ghost" id="settingsBtn" title="设置">&#9881;</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Settings / Login Section -->
+    <section id="settingsSection" hidden>
+      <div class="card">
+        <h2>认证设置</h2>
+        <div class="hint">数据保存在本机浏览器 localStorage，不会上传至第三方。</div>
+        <div style="margin-top:10px">
+          <label for="tokenInput">APP_TOKEN (后端访问令牌)</label>
+          <input id="tokenInput" type="password" placeholder="后端 APP_TOKEN" autocomplete="off" />
+        </div>
+        <div style="margin-top:10px">
+          <label for="sessionInput">cloudstudio-session (浏览器 Cookie)</label>
+          <textarea id="sessionInput" placeholder="从浏览器 Cookie 中复制 cloudstudio-session 的值" rows="2"></textarea>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="saveSettingsBtn">保存并加载</button>
+          <button class="btn destructive" id="clearSettingsBtn">清除全部</button>
+        </div>
+      </div>
+
+      <!-- Cookie Grab Tool -->
+      <div class="card">
+        <h2>一键获取 Cookie</h2>
+        <div class="hint">两种方式自动获取 cloudstudio-session，免去手动复制。</div>
+
+        <div style="margin-top:12px">
+          <label>方式一：书签小工具（推荐）</label>
+          <div class="hint">把下面按钮拖到书签栏（电脑），或长按复制链接后新建书签粘贴地址（手机）。<br>使用时：先登录 cloudstudio.net，然后点击该书签，会自动跳转回本面板并填入 Cookie。</div>
+          <div style="margin-top:8px">
+            <a id="bookmarkletLink" class="btn secondary" style="display:inline-block;text-decoration:none;text-align:center;" href="#">&#x1F516; 抓取CS Cookie</a>
+          </div>
+          <div style="margin-top:6px">
+            <label>书签地址（手机可复制）</label>
+            <input id="bookmarkletCode" type="text" readonly style="font-size:11px;background:var(--card-alt);" />
+            <button class="btn ghost" style="margin-top:4px;font-size:12px;" id="copyBookmarkletBtn">复制书签代码</button>
+          </div>
+        </div>
+
+        <div style="margin-top:16px">
+          <label>方式二：手动获取</label>
+          <div class="hint">在 cloudstudio.net 登录后：<br>电脑：F12 > Application > Cookies > 复制 cloudstudio-session<br>手机：用 Cookie 管理类浏览器插件查看</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Apps List Section -->
+    <section id="appsSection" hidden>
+      <div id="appsList"></div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    const STORE_TOKEN = 'cs_ctrl_token';
+    const STORE_SESSION = 'cs_ctrl_session';
+
+    const $ = (sel) => document.querySelector(sel);
+    const state = {
+      token: localStorage.getItem(STORE_TOKEN) || '',
+      session: localStorage.getItem(STORE_SESSION) || '',
+      apps: [],
+      loading: false,
+    };
+
+    function apiBase() {
+      return location.pathname.replace(/\/(panel\/?)?$/, '/');
+    }
+
+    function toast(msg, kind) {
+      const t = $('#toast');
+      t.textContent = msg;
+      t.className = 'show ' + (kind || '');
+      clearTimeout(toast._tid);
+      toast._tid = setTimeout(() => { t.className = ''; }, 3000);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { 'Accept': 'application/json', ...(opts.headers || {}) };
+      if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+      if (state.session) headers['X-CS-Session'] = state.session;
+      if (opts.body && typeof opts.body === 'object') {
+        headers['Content-Type'] = 'application/json';
+        opts = { ...opts, body: JSON.stringify(opts.body) };
+      }
+      const res = await fetch(apiBase() + path.replace(/^\//, ''), { ...opts, headers });
+      const text = await res.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch {}
+      if (!res.ok) {
+        const d = json && json.detail;
+        const msg = (d && (d.message || String(d.code))) || ('HTTP ' + res.status);
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+      }
+      return json;
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function statusBadge(status) {
+      const s = String(status || '').toLowerCase();
+      const cls = s.includes('running') ? 'running' : s.includes('stop') ? 'stopped' : 'other';
+      const label = s.includes('running') ? 'Running' : s.includes('stop') ? 'Stopped' : (status || '--');
+      return `<span class="badge ${cls}">${label}</span>`;
+    }
+
+    function renderApps() {
+      const container = $('#appsList');
+      if (state.loading) {
+        container.innerHTML = '<div class="empty"><span class="spinner"></span> 加载中...</div>';
+        return;
+      }
+      const items = state.apps;
+      if (!items || items.length === 0) {
+        container.innerHTML = '<div class="empty">没有应用</div>';
+        return;
+      }
+      container.innerHTML = items.map(app => {
+        const ws = app.workspace || {};
+        const spaceKey = ws.spaceKey || '';
+        const status = app.spaceStatus || (ws.status && ws.status.status) || '--';
+        const spec = ws.runtimeSpec || {};
+        const gpu = spec.gpu ? `${spec.gpu.name || ''} x${spec.gpu.number || 1}` : '';
+        const specLine = [spec.cpu ? spec.cpu + ' CPU' : '', spec.memory || '', gpu].filter(Boolean).join(' / ');
+        const preview = ws.connections && ws.connections.preview ? ws.connections.preview.replace('{port}', '8188') : '';
+        const lastRun = app.lastRunTime ? new Date(app.lastRunTime).toLocaleString('zh-CN') : '';
+        return `
+          <div class="card" data-space-key="${esc(spaceKey)}" data-app-id="${esc(app.liteAppId)}">
+            <div class="row" style="justify-content:space-between;align-items:flex-start">
+              <div style="flex:1;min-width:0">
+                <h2>${esc(app.liteAppName)}</h2>
+                <div class="meta">${esc(spaceKey)}</div>
+                ${specLine ? `<div class="spec">${esc(specLine)}</div>` : ''}
+                ${lastRun ? `<div class="spec">上次运行: ${esc(lastRun)}</div>` : ''}
+              </div>
+              <div>${statusBadge(status)}</div>
+            </div>
+            ${preview ? `<div style="margin-top:6px"><a class="link" href="${esc(preview)}" target="_blank">Preview (8188)</a></div>` : ''}
+            <div class="row" style="margin-top:10px">
+              <button class="btn success" data-act="run" data-key="${esc(spaceKey)}">启动</button>
+              <button class="btn destructive" data-act="stop" data-app-id="${esc(app.liteAppId)}">停止</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    function showSettings() {
+      $('#settingsSection').hidden = false;
+      $('#appsSection').hidden = true;
+      $('#tokenInput').value = state.token;
+      $('#sessionInput').value = state.session;
+    }
+
+    function showApps() {
+      $('#settingsSection').hidden = true;
+      $('#appsSection').hidden = false;
+    }
+
+    async function loadApps() {
+      state.loading = true;
+      renderApps();
+      try {
+        const res = await api('apps');
+        const content = (res && res.apps && res.apps.content) || [];
+        state.apps = content;
+        $('#envline').textContent = `${content.length} 个应用`;
+        showApps();
+      } catch (e) {
+        toast(e.message || '加载失败', 'error');
+        if (e.status === 401 || e.status === 400) {
+          showSettings();
+          $('#envline').textContent = '认证失败';
+        }
+      } finally {
+        state.loading = false;
+        renderApps();
+      }
+    }
+
+    async function onAppAction(act, btn) {
+      try {
+        if (act === 'run') {
+          const key = btn.dataset.key;
+          if (!key) { toast('缺少 SpaceKey', 'error'); return; }
+          await api('apps/run', { method: 'POST', body: { SpaceKey: key } });
+          toast('启动请求已发送', 'success');
+        } else if (act === 'stop') {
+          const appId = btn.dataset.appId;
+          if (!appId) { toast('缺少 liteAppId', 'error'); return; }
+          await api('apps/stop', { method: 'POST', body: { liteAppId: appId } });
+          toast('停止请求已发送', 'success');
+        }
+        setTimeout(loadApps, 1500);
+      } catch (e) {
+        toast(e.message || '操作失败', 'error');
+      }
+    }
+
+    // --- Event Wiring ---
+    $('#settingsBtn').addEventListener('click', () => {
+      const vis = !$('#settingsSection').hidden;
+      if (vis) { if (state.token && state.session) showApps(); }
+      else showSettings();
+    });
+    $('#saveSettingsBtn').addEventListener('click', () => {
+      state.token = $('#tokenInput').value.trim();
+      state.session = $('#sessionInput').value.trim();
+      if (!state.session) { toast('请填写 cloudstudio-session', 'error'); return; }
+      localStorage.setItem(STORE_TOKEN, state.token);
+      localStorage.setItem(STORE_SESSION, state.session);
+      toast('已保存', 'success');
+      loadApps();
+    });
+    $('#clearSettingsBtn').addEventListener('click', () => {
+      state.token = ''; state.session = '';
+      localStorage.removeItem(STORE_TOKEN);
+      localStorage.removeItem(STORE_SESSION);
+      showSettings();
+      $('#envline').textContent = '未登录';
+      toast('已清除');
+    });
+    $('#refreshBtn').addEventListener('click', loadApps);
+    $('#appsList').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-act]');
+      if (!btn) return;
+      onAppAction(btn.dataset.act, btn);
+    });
+
+    // --- Bookmarklet setup ---
+    const panelUrl = location.origin + location.pathname;
+    const bmCode = `javascript:void((function(){var c=document.cookie.match(/cloudstudio-session=([^;]+)/);if(c){location.href='${panelUrl}?cs_session='+encodeURIComponent(c[1])}else{alert('未找到 cloudstudio-session，请先登录 cloudstudio.net')}})())`;
+    const bmLink = $('#bookmarkletLink');
+    const bmInput = $('#bookmarkletCode');
+    if (bmLink) bmLink.href = bmCode;
+    if (bmInput) bmInput.value = bmCode;
+    $('#copyBookmarkletBtn').addEventListener('click', () => {
+      navigator.clipboard.writeText(bmCode).then(() => toast('已复制', 'success')).catch(() => {
+        bmInput.select(); document.execCommand('copy'); toast('已复制', 'success');
+      });
+    });
+
+    // --- Auto-fill from URL parameter ---
+    (function autoFillFromUrl() {
+      const params = new URLSearchParams(location.search);
+      const cs = params.get('cs_session');
+      if (cs) {
+        state.session = cs;
+        localStorage.setItem(STORE_SESSION, cs);
+        // Clean URL
+        history.replaceState(null, '', location.pathname);
+        toast('Cookie 已自动填入', 'success');
+      }
+    })();
+
+    // --- Boot ---
+    if (state.session) {
+      showApps();
+      loadApps();
+    } else {
+      showSettings();
+    }
+  </script>
+</body>
+</html>

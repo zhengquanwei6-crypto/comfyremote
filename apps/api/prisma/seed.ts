@@ -3,10 +3,8 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const ADMIN_EMAIL = 'admin@example.com';
-const ADMIN_PASSWORD = 'adminpass123';
-const DEMO_EMAIL = 'demo@example.com';
-const DEMO_PASSWORD = 'demopass123';
+const ADMIN_EMAIL = 'admin';
+const ADMIN_PASSWORD = '672229';
 
 async function hashPassword(plain: string): Promise<string> {
   return hash(plain, {
@@ -104,7 +102,6 @@ async function ensureSampleTemplate(adminId: string): Promise<void> {
 
 async function main(): Promise<void> {
   const adminId = await ensureUser(ADMIN_EMAIL, ADMIN_PASSWORD, 'Admin', 'ADMIN');
-  await ensureUser(DEMO_EMAIL, DEMO_PASSWORD, 'Demo', 'USER');
   await ensureSampleTemplate(adminId);
 }
 

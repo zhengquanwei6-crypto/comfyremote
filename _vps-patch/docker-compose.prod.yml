@@ -1,0 +1,178 @@
+name: comfyremote
+
+# Production stack: Postgres + Redis + MinIO + API + Caddy (auto-HTTPS).
+# All containers live on a single bridge network; only Caddy binds host
+# ports (80, 443). Build context is the repo root so the API image can
+# reach packages/shared and apps/api during build.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: comfyremote_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    container_name: comfyremote_redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  minio:
+    image: minio/minio:latest
+    container_name: comfyremote_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+      # Tell MinIO its public base so the console/APIs return correct
+      # absolute URLs; presigned URLs still use whatever the SDK signed.
+      MINIO_SERVER_URL: https://s3.jellybook.xyz
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: comfyremote_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      S3_BUCKET: ${S3_BUCKET}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $$S3_ACCESS_KEY $$S3_SECRET_KEY;
+      mc mb -p local/$$S3_BUCKET || true;
+      echo 'minio bucket ready';
+      "
+    restart: "no"
+    networks: [backend]
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: comfyremote/api:latest
+    container_name: comfyremote_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      API_PORT: "4000"
+      API_HOST: 0.0.0.0
+      API_GLOBAL_PREFIX: api/v1
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      LOG_LEVEL: info
+
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      REDIS_URL: redis://redis:6379/0
+
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_ACCESS_TTL_SEC: "900"
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_REFRESH_TTL_SEC: "2592000"
+
+      PASSWORD_ARGON2_MEMORY_KIB: "19456"
+      PASSWORD_ARGON2_ITERATIONS: "2"
+      PASSWORD_ARGON2_PARALLELISM: "1"
+
+      # Internal: API → MinIO over docker network.
+      # Public:   presigned URLs point to Caddy → MinIO.
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: https://s3.jellybook.xyz
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+      S3_FORCE_PATH_STYLE: "true"
+      S3_PRESIGN_EXPIRES_SEC: "900"
+
+      COMFYUI_BASE_URL: ${COMFYUI_BASE_URL}
+      COMFYUI_WS_URL: ${COMFYUI_WS_URL}
+      COMFYUI_TIMEOUT_MS: "300000"
+
+      MAX_UPLOAD_SIZE_MB: "50"
+
+      RATE_LIMIT_LOGIN_PER_MIN: "5"
+      RATE_LIMIT_SUBMIT_PER_MIN: "30"
+      RATE_LIMIT_UPLOAD_PER_MIN: "60"
+    networks: [backend]
+
+  cloudstudio:
+    build:
+      context: ../cloudstudio-controller
+      dockerfile: Dockerfile
+    image: comfyremote/cloudstudio-controller:latest
+    container_name: comfyremote_cloudstudio
+    restart: unless-stopped
+    environment:
+      TENCENT_SECRET_ID: ${TENCENT_SECRET_ID}
+      TENCENT_SECRET_KEY: ${TENCENT_SECRET_KEY}
+      TENCENT_REGION: ${TENCENT_REGION:-}
+      APP_TOKEN: ${CLOUDSTUDIO_APP_TOKEN}
+      LOG_LEVEL: info
+    networks: [backend]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: comfyremote_caddy
+    restart: unless-stopped
+    depends_on:
+      - api
+      - minio
+      - cloudstudio
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [backend]
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:

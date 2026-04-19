@@ -33,7 +33,7 @@ const STATUS_VARIANT: Record<
 
 export default function JobDetailPage() {
   const params = useParams<{ id: string }>();
-  const id = params.id;
+  const id = params?.id ?? '';
   const router = useRouter();
   const queryClient = useQueryClient();
   const token = useAuthStore((s) => s.accessToken);

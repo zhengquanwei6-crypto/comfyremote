@@ -10,6 +10,7 @@ import { Prisma, type Job as PrismaJob } from '@prisma/client';
 import {
   ERROR_CODES,
   JOB_STATUSES,
+  ROLES,
   TERMINAL_JOB_STATUSES,
   WS_TOPICS,
   type CreateJobDto,
@@ -18,6 +19,7 @@ import {
   type JobSummary,
   type ListJobsQuery,
   type ListJobsResponse,
+  type Me,
   type ParamBindings,
   type ParamField,
   type ParamSchema,
@@ -26,6 +28,7 @@ import {
 import { AssetService } from '../assets/asset.service';
 import { ComfyGateway } from '../comfy/comfy.gateway';
 import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 import { WorkflowService } from '../workflows/workflow.service';
 import { EventsGateway } from '../ws/events.gateway';
 
@@ -47,10 +50,11 @@ export class JobService {
     private readonly queue: JobQueue,
     private readonly comfy: ComfyGateway,
     private readonly ws: EventsGateway,
+    private readonly settings: SettingsService,
   ) {}
 
   async create(userId: string, dto: CreateJobDto): Promise<JobDetail> {
-    const template = await this.workflows.findForJobSubmission(dto.workflowTemplateId);
+    const template = await this.workflows.findForJobSubmission(dto.workflowTemplateId, userId);
     const schema = template.paramSchema as unknown as ParamSchema;
     const bindings = template.paramBindings as unknown as ParamBindings;
 
@@ -199,9 +203,10 @@ export class JobService {
     return 'unknown_error';
   }
 
-  async list(userId: string, query: ListJobsQuery): Promise<ListJobsResponse> {
+  async list(user: Me, query: ListJobsQuery): Promise<ListJobsResponse> {
     const where: Prisma.JobWhereInput = {};
-    if (query.mineOnly !== false) where.userId = userId;
+    // Regular users always see only their own jobs; admins can optionally see all.
+    if (user.role !== ROLES.ADMIN || query.mineOnly !== false) where.userId = user.id;
     if (query.status) where.status = query.status;
 
     const rows = await this.prisma.job.findMany({
@@ -353,7 +358,8 @@ export class JobService {
       // Best-effort: even if ComfyUI is unreachable we still mark the row
       // CANCELLED so the UI is correct; the worker will raise on its next
       // poll and a FAILED write will be blocked by the guarded updateMany.
-      await this.comfy.interruptRunning();
+      const comfyBaseUrl = await this.settings.resolveBaseUrlForUser(userId);
+      await this.comfy.interruptRunning(comfyBaseUrl);
     }
 
     const now = new Date();
