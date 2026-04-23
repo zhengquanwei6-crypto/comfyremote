@@ -20,6 +20,12 @@ enum Role {
   ADMIN
 }
 
+enum PlanTier {
+  FREE
+  PRO_INTERNAL
+  PRO_ADVANCED
+}
+
 enum JobStatus {
   QUEUED
   RUNNING
@@ -41,12 +47,62 @@ enum AssetStatus {
   FAILED
 }
 
+enum CustomNodeSubmissionStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  PUBLISHED
+  DISABLED
+  ROLLED_BACK
+}
+
+enum AnnouncementType {
+  INFO
+  IMPORTANT
+  WARNING
+  UPDATE
+}
+
+enum InboxMessageType {
+  SYSTEM
+  CUSTOM_NODE_REVIEW
+  CUSTOM_NODE_PUBLISHED
+  CUSTOM_NODE_DISABLED
+  RELEASE_UPDATE
+  BILLING
+  MAINTENANCE
+  ADMIN
+}
+
+enum BillingOrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+  REFUNDED
+  EXPIRED
+}
+
+enum BillingOrderSource {
+  ADMIN_MANUAL
+  INTERNAL_TEST
+  USER_RECHARGE
+}
+
+enum PlanGrantStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
 model User {
   id           String    @id @default(cuid())
   email        String    @unique
   passwordHash String
   displayName  String?
   role         Role      @default(USER)
+  planTier     PlanTier  @default(FREE)
+  planExpiresAt DateTime?
+  inviteCode   String?   @unique
   isActive     Boolean   @default(true)
   // Per-user ComfyUI override. When NULL, falls back to SystemSetting("comfy")
   // and then the env var COMFYUI_BASE_URL. WebSocket URL is derived by
@@ -56,17 +112,55 @@ model User {
   updatedAt    DateTime  @updatedAt
   lastLoginAt  DateTime?
 
+  refreshTokens     RefreshToken[]
   workflowTemplates WorkflowTemplate[]
   jobs              Job[]
   assets            Asset[]
   auditLogs         AuditLog[]
+  favorites         UserFavorite[]
+  releases          AppRelease[]
+  workflowPresets   UserWorkflowPreset[]
+  customNodeSubmissions CustomNodeSubmission[] @relation("CustomNodeSubmitter")
+  reviewedCustomNodes  CustomNodeSubmission[] @relation("CustomNodeReviewer")
+  customNodeReviewLogs CustomNodeReviewLog[]  @relation("CustomNodeReviewActor")
+  receivedMessages     InboxMessage[]         @relation("InboxMessageRecipient")
+  createdMessages      InboxMessage[]         @relation("InboxMessageCreator")
+  createdAnnouncements Announcement[]         @relation("AnnouncementCreator")
+  announcementAcks     AnnouncementAck[]
+  billingOrders        BillingOrder[]         @relation("BillingOrderUser")
+  createdBillingOrders BillingOrder[]         @relation("BillingOrderCreator")
+  planGrants           PlanGrant[]            @relation("PlanGrantRecipient")
+  grantedPlanGrants    PlanGrant[]            @relation("PlanGrantGrantedBy")
+  revokedPlanGrants    PlanGrant[]            @relation("PlanGrantRevokedBy")
+  sentReferrals         UserReferral[]         @relation("InviteReferrer")
+  receivedReferral      UserReferral?          @relation("InviteInvitee")
 
   @@index([isActive])
+  @@index([planTier, isActive])
+  @@index([inviteCode])
 }
 
 // Singleton-ish key/value table for runtime system configuration.
 // Currently used keys:
 //   - "comfy"  → { baseUrl: string }
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Token family — all tokens descended from a single login share this id.
+  /// When reuse of a revoked token in the same family is detected we revoke
+  /// the entire family (refresh-token rotation theft detection).
+  family    String
+  revoked   Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([family])
+  @@index([expiresAt])
+}
+
 model SystemSetting {
   key         String   @id
   value       Json
@@ -89,7 +183,9 @@ model WorkflowTemplate {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  jobs Job[]
+  jobs      Job[]
+  favorites UserFavorite[]
+  presets   UserWorkflowPreset[]
 
   @@index([isActive, createdAt])
   @@index([createdById])
@@ -97,28 +193,36 @@ model WorkflowTemplate {
 }
 
 model Asset {
-  id         String      @id @default(cuid())
-  userId     String
-  user       User        @relation(fields: [userId], references: [id])
-  type       AssetType
-  status     AssetStatus @default(PENDING)
-  mimeType   String
-  sizeBytes  Int
-  storageKey String      @unique
-  filename   String
-  width      Int?
-  height     Int?
-  checksum   String?
-  jobId      String?
-  job        Job?        @relation(name: "JobOutputs", fields: [jobId], references: [id])
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+  type        AssetType
+  status      AssetStatus @default(PENDING)
+  mimeType    String
+  sizeBytes   Int
+  storageKey  String      @unique
+  filename    String
+  width       Int?
+  height      Int?
+  checksum    String?
+  jobId       String?
+  job         Job?        @relation(name: "JobOutputs", fields: [jobId], references: [id])
+  outputIndex Int?
+  batchIndex  Int?
+  outputNodeId String?
+  isPrivate   Boolean     @default(false)
+  deletedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
   jobInputs JobInput[] @relation("AssetAsJobInput")
 
   @@index([userId, createdAt])
   @@index([jobId])
+  @@index([jobId, outputIndex])
   @@index([type, status])
+  @@index([status, createdAt])
+  @@index([userId, type, deletedAt, isPrivate, createdAt])
 }
 
 model Job {
@@ -128,6 +232,7 @@ model Job {
   workflowTemplateId String
   workflowTemplate   WorkflowTemplate @relation(fields: [workflowTemplateId], references: [id])
   workflowVersion    Int
+  batchCount         Int              @default(1)
   status             JobStatus        @default(QUEUED)
   params             Json
   note               String?
@@ -144,6 +249,7 @@ model Job {
   outputs Asset[]    @relation("JobOutputs")
 
   @@index([userId, createdAt])
+  @@index([userId, status])
   @@index([status, createdAt])
   @@index([comfyPromptId])
 }
@@ -158,6 +264,34 @@ model JobInput {
 
   @@unique([jobId, paramKey])
   @@index([assetId])
+}
+
+model UserFavorite {
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workflowTemplateId String
+  workflowTemplate   WorkflowTemplate @relation(fields: [workflowTemplateId], references: [id], onDelete: Cascade)
+  createdAt          DateTime         @default(now())
+
+  @@unique([userId, workflowTemplateId])
+  @@index([userId])
+}
+
+model UserWorkflowPreset {
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workflowTemplateId String
+  workflowTemplate   WorkflowTemplate @relation(fields: [workflowTemplateId], references: [id], onDelete: Cascade)
+  name               String
+  params             Json
+  isDefault          Boolean          @default(false)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@index([userId, workflowTemplateId])
+  @@index([workflowTemplateId])
 }
 
 model AuditLog {
@@ -176,4 +310,318 @@ model AuditLog {
   @@index([userId, createdAt])
   @@index([action, createdAt])
   @@index([targetType, targetId])
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Version Management — App Releases
+// ═══════════════════════════════════════════════════════════════
+
+model CustomNodeSubmission {
+  id               String                     @id @default(cuid())
+  submitterId      String
+  submitter        User                       @relation("CustomNodeSubmitter", fields: [submitterId], references: [id], onDelete: Cascade)
+  name             String
+  description      String?
+  version          String
+  packageFilename  String
+  packageMimeType  String
+  packageSizeBytes Int
+  packageStorageKey String                    @unique
+  checksum         String?
+  dependencyNotes  String?
+  status           CustomNodeSubmissionStatus @default(PENDING_REVIEW)
+  reviewNotes      String?
+  reviewedById     String?
+  reviewedBy       User?                      @relation("CustomNodeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  publishedAt      DateTime?
+  disabledAt       DateTime?
+  rollbackReason   String?
+  isShared         Boolean                    @default(false)
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  versions   CustomNodeVersion[]
+  reviewLogs CustomNodeReviewLog[]
+
+  @@index([submitterId, createdAt])
+  @@index([status, createdAt])
+  @@index([reviewedById])
+}
+
+model CustomNodeVersion {
+  id               String               @id @default(cuid())
+  submissionId     String
+  submission       CustomNodeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  version          String
+  packageFilename  String
+  packageMimeType  String
+  packageSizeBytes Int
+  packageStorageKey String              @unique
+  checksum         String?
+  dependencyNotes  String?
+  createdAt        DateTime             @default(now())
+
+  @@index([submissionId, createdAt])
+}
+
+model CustomNodeReviewLog {
+  id           String               @id @default(cuid())
+  submissionId String
+  submission   CustomNodeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  action       String
+  reviewerId   String?
+  reviewer     User?                @relation("CustomNodeReviewActor", fields: [reviewerId], references: [id], onDelete: SetNull)
+  notes        String?
+  createdAt    DateTime             @default(now())
+
+  @@index([submissionId, createdAt])
+  @@index([reviewerId, createdAt])
+}
+
+model InboxMessage {
+  id             String           @id @default(cuid())
+  userId         String
+  user           User             @relation("InboxMessageRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  type           InboxMessageType
+  title          String
+  content        String
+  linkUrl        String?
+  isRead         Boolean          @default(false)
+  readAt         DateTime?
+  sourceType     String?
+  sourceId       String?
+  createdById    String?
+  createdBy      User?            @relation("InboxMessageCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime         @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, isRead, createdAt])
+  @@index([type, createdAt])
+  @@index([createdById, createdAt])
+}
+
+model Announcement {
+  id             String           @id @default(cuid())
+  title          String
+  content        String
+  type           AnnouncementType @default(INFO)
+  platform       Platform?
+  targetPlanTier PlanTier?
+  linkUrl        String?
+  isPinned       Boolean          @default(false)
+  requiresAck    Boolean          @default(false)
+  startsAt       DateTime         @default(now())
+  endsAt         DateTime?
+  createdById    String
+  createdBy      User             @relation("AnnouncementCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  acknowledgements AnnouncementAck[]
+
+  @@index([startsAt, endsAt])
+  @@index([platform, startsAt, endsAt])
+  @@index([targetPlanTier, startsAt, endsAt])
+  @@index([createdById, createdAt])
+}
+
+model AnnouncementAck {
+  id             String       @id @default(cuid())
+  announcementId String
+  announcement   Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  acknowledgedAt DateTime     @default(now())
+
+  @@unique([announcementId, userId])
+  @@index([userId, acknowledgedAt])
+}
+
+model BillingOrder {
+  id          String             @id @default(cuid())
+  userId      String
+  user        User               @relation("BillingOrderUser", fields: [userId], references: [id], onDelete: Cascade)
+  planTier    PlanTier
+  title       String
+  status      BillingOrderStatus @default(PAID)
+  source      BillingOrderSource @default(ADMIN_MANUAL)
+  amountCents Int                @default(0)
+  currency    String             @default("CNY")
+  notes       String?
+  paidAt      DateTime?
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdById String?
+  createdBy   User?              @relation("BillingOrderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  grants PlanGrant[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdById, createdAt])
+}
+
+model PlanGrant {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation("PlanGrantRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  planTier         PlanTier
+  status           PlanGrantStatus @default(ACTIVE)
+  source           BillingOrderSource @default(ADMIN_MANUAL)
+  startsAt         DateTime
+  expiresAt        DateTime?
+  notes            String?
+  orderId          String?
+  order            BillingOrder?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  grantedById      String?
+  grantedBy        User?           @relation("PlanGrantGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  revokedById      String?
+  revokedBy        User?           @relation("PlanGrantRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokedAt        DateTime?
+  revocationReason String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([userId, status, createdAt])
+  @@index([expiresAt])
+  @@index([orderId])
+  @@index([grantedById, createdAt])
+  @@index([revokedById, createdAt])
+}
+
+model UserReferral {
+  id         String   @id @default(cuid())
+  inviterId String
+  inviter   User     @relation("InviteReferrer", fields: [inviterId], references: [id], onDelete: Cascade)
+  inviteeId String   @unique
+  invitee   User     @relation("InviteInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+  inviteCode String
+  createdAt DateTime @default(now())
+
+  @@index([inviterId, createdAt])
+  @@index([inviteCode])
+}
+
+enum Platform {
+  ANDROID
+  WEB
+  IOS
+  DESKTOP
+}
+
+enum ReleaseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model ReleaseChannel {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  releases AppRelease[]
+}
+
+model AppRelease {
+  id           String        @id @default(cuid())
+  version      String
+  platform     Platform
+  channelId    String?
+  channel      ReleaseChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  title        String
+  changelog    String?
+  releaseNotes String?
+  status       ReleaseStatus @default(DRAFT)
+  isForced     Boolean       @default(false)
+  createdById  String
+  createdBy    User          @relation(fields: [createdById], references: [id])
+  publishedAt  DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  artifacts    ReleaseArtifact[]
+  shareTokens  ShareToken[]
+  downloadLogs DownloadLog[]
+
+  @@unique([version, platform])
+  @@index([platform, status, createdAt])
+  @@index([channelId])
+  @@index([createdById])
+  @@index([status, publishedAt])
+}
+
+model ReleaseArtifact {
+  id         String   @id @default(cuid())
+  releaseId  String
+  release    AppRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  filename   String
+  storageKey String   @unique
+  mimeType   String
+  sizeBytes  Int
+  checksum   String?
+  createdAt  DateTime @default(now())
+
+  downloadLogs DownloadLog[]
+
+  @@index([releaseId])
+}
+
+model ShareToken {
+  id            String     @id @default(cuid())
+  token         String     @unique
+  releaseId     String
+  release       AppRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  maxDownloads  Int?
+  downloadCount Int        @default(0)
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+
+  downloadLogs DownloadLog[]
+
+  @@index([releaseId])
+  @@index([expiresAt])
+}
+
+model DownloadLog {
+  id           String           @id @default(cuid())
+  releaseId    String
+  release      AppRelease       @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  artifactId   String?
+  artifact     ReleaseArtifact? @relation(fields: [artifactId], references: [id], onDelete: SetNull)
+  shareTokenId String?
+  shareToken   ShareToken?      @relation(fields: [shareTokenId], references: [id], onDelete: SetNull)
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime         @default(now())
+
+  @@index([releaseId, createdAt])
+  @@index([artifactId])
+  @@index([shareTokenId])
+  @@index([createdAt])
+}
+
+model AiUsageLog {
+  id               String   @id @default(cuid())
+  userId           String?
+  feature          String
+  model            String?
+  success          Boolean
+  latencyMs        Int?
+  error            String?
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int?
+  createdAt        DateTime @default(now())
+
+  @@index([feature, createdAt])
+  @@index([userId, createdAt])
+  @@index([success, createdAt])
 }

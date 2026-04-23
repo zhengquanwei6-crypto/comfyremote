@@ -8,6 +8,6 @@ import { JobService } from './job.service';
 @Module({
   controllers: [JobController],
   providers: [JobQueue, JobService, JobProcessor],
-  exports: [JobService],
+  exports: [JobQueue, JobService],
 })
 export class JobModule {}

@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -7,6 +8,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Readable } from 'node:stream';
 
 import type { AppEnv } from '../config/env.schema';
 
@@ -19,6 +21,13 @@ export interface PresignedPutResult {
 
 export interface HeadObjectResult {
   exists: boolean;
+  contentLength: number | null;
+  etag: string | null;
+  contentType: string | null;
+}
+
+export interface GetObjectStreamResult {
+  body: Readable;
   contentLength: number | null;
   etag: string | null;
   contentType: string | null;
@@ -146,6 +155,15 @@ export class StorageService implements OnModuleInit {
   }
 
   /**
+   * Delete an object from S3. Best-effort — callers should handle failures.
+   */
+  async deleteObject(key: string): Promise<void> {
+    await this.internalClient.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+  }
+
+  /**
    * Download object body as a Buffer (used by worker to forward user input
    * images to ComfyUI's /upload/image endpoint).
    */
@@ -160,5 +178,24 @@ export class StorageService implements OnModuleInit {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     return Buffer.concat(chunks);
+  }
+
+  async getObjectStream(key: string): Promise<GetObjectStreamResult> {
+    const res = await this.internalClient.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    if (!res.Body) throw new Error(`empty body for key=${key}`);
+
+    const body =
+      res.Body instanceof Readable
+        ? res.Body
+        : Readable.from(res.Body as AsyncIterable<Uint8Array>);
+
+    return {
+      body,
+      contentLength: typeof res.ContentLength === 'number' ? res.ContentLength : null,
+      etag: res.ETag ?? null,
+      contentType: res.ContentType ?? null,
+    };
   }
 }

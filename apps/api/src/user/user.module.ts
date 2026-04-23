@@ -1,11 +1,14 @@
 import { Global, Module } from '@nestjs/common';
 
-import { AdminController } from './admin.controller';
+import { JobModule } from '../jobs/job.module';
+import { StatsModule } from '../stats/stats.module';
+import { AdminController, AdminOpsController } from './admin.controller';
 import { UserService } from './user.service';
 
 @Global()
 @Module({
-  controllers: [AdminController],
+  imports: [JobModule, StatsModule],
+  controllers: [AdminController, AdminOpsController],
   providers: [UserService],
   exports: [UserService],
 })

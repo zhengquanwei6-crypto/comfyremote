@@ -19,6 +19,14 @@ export interface ComfyHistoryEntry {
   };
 }
 
+export interface ComfyResources {
+  checkpoints: string[];
+  checkpointConfigs: string[];
+  loras: string[];
+  vaes: string[];
+  controlnets: string[];
+}
+
 /**
  * Thin HTTP client for a single ComfyUI instance. Not a NestJS WebSocket
  * Gateway — "Gateway" here in the DDD sense of "anti-corruption layer at
@@ -166,6 +174,41 @@ export class ComfyGateway {
     }
   }
 
+  async getResources(
+    baseUrl: string,
+  ): Promise<{ ok: true; resources: ComfyResources } | { ok: false; error: string }> {
+    try {
+      const infoResult = await this.getObjectInfo(baseUrl);
+      if (!infoResult.ok) return infoResult;
+      const info = infoResult.objectInfo;
+      return {
+        ok: true,
+        resources: {
+          checkpoints: readOptions(info, 'CheckpointLoaderSimple', 'ckpt_name'),
+          checkpointConfigs: readOptions(info, 'CheckpointLoader', 'config_name'),
+          loras: readOptions(info, 'LoraLoader', 'lora_name'),
+          vaes: readOptions(info, 'VAELoader', 'vae_name'),
+          controlnets: readOptions(info, 'ControlNetLoader', 'control_net_name'),
+        },
+      };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  }
+
+  async getObjectInfo(
+    baseUrl: string,
+  ): Promise<{ ok: true; objectInfo: Record<string, unknown> } | { ok: false; error: string }> {
+    try {
+      const res = await this.fetchJson(`${this.normalize(baseUrl)}/object_info`);
+      if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+      const info = (await res.json()) as Record<string, unknown>;
+      return { ok: true, objectInfo: info };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  }
+
   private async fetchJson(url: string, init?: RequestInit): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -178,4 +221,27 @@ export class ComfyGateway {
       clearTimeout(timer);
     }
   }
+}
+
+function readOptions(
+  objectInfo: Record<string, unknown>,
+  nodeType: string,
+  inputKey: string,
+): string[] {
+  const node = objectInfo[nodeType];
+  if (!node || typeof node !== 'object') return [];
+  const input = (node as { input?: unknown }).input;
+  if (!input || typeof input !== 'object') return [];
+  const required = (input as { required?: unknown }).required;
+  const optional = (input as { optional?: unknown }).optional;
+  const spec =
+    readInputSpec(required, inputKey) ?? readInputSpec(optional, inputKey);
+  const options = Array.isArray(spec?.[0]) ? spec[0] : [];
+  return options.filter((v): v is string => typeof v === 'string');
+}
+
+function readInputSpec(container: unknown, key: string): unknown[] | null {
+  if (!container || typeof container !== 'object') return null;
+  const spec = (container as Record<string, unknown>)[key];
+  return Array.isArray(spec) ? spec : null;
 }

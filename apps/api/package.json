@@ -1,6 +1,6 @@
 {
   "name": "@comfyremote/api",
-  "version": "0.1.0",
+  "version": "3.35.4",
   "private": true,
   "scripts": {
     "dev": "dotenv -e ../../.env -- nest start --watch",
@@ -26,12 +26,14 @@
     "@nestjs/jwt": "^10.2.0",
     "@nestjs/platform-express": "^10.4.15",
     "@nestjs/platform-ws": "^10.4.15",
+    "@nestjs/schedule": "^6.1.3",
     "@nestjs/throttler": "^6.2.1",
     "@nestjs/websockets": "^10.4.15",
     "@node-rs/argon2": "^2.0.2",
     "@prisma/client": "^5.22.0",
     "bullmq": "^5.34.3",
     "express": "^4.21.1",
+    "helmet": "^8.1.0",
     "ioredis": "^5.4.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",

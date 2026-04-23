@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { SkipThrottle, Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 
 import {
@@ -41,6 +41,7 @@ export class JobController {
   ) {}
 
   @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ default: true, login: true, upload: true, public: true })
   @Throttle({ submit: { ttl: 60_000, limit: 30 } })
   @Post()
   async create(

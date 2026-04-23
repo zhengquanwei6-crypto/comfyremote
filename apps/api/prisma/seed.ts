@@ -3,8 +3,8 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const ADMIN_EMAIL = 'admin';
-const ADMIN_PASSWORD = '672229';
+const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
 
 async function hashPassword(plain: string): Promise<string> {
   return hash(plain, {
@@ -38,7 +38,7 @@ async function ensureUser(
       role,
     },
   });
-  console.log(`[seed] created user: ${lower} / ${password} (role=${role})`);
+  console.log(`[seed] created user: ${lower} (role=${role})`);
   return created.id;
 }
 
@@ -100,9 +100,34 @@ async function ensureSampleTemplate(adminId: string): Promise<void> {
   console.log(`[seed] created sample workflow template: ${template.id}`);
 }
 
+async function ensureAppVersion(adminId: string): Promise<void> {
+  const minVersion = process.env.SEED_APP_MIN_VERSION;
+  const downloadUrl = process.env.SEED_APP_DOWNLOAD_URL;
+  if (!minVersion || !downloadUrl) {
+    console.log('[seed] app_version skipped; set SEED_APP_MIN_VERSION and SEED_APP_DOWNLOAD_URL to seed legacy update settings.');
+    return;
+  }
+
+  const key = 'app_version';
+  const value = {
+    minVersion,
+    downloadUrl,
+  };
+  await prisma.systemSetting.upsert({
+    where: { key },
+    create: { key, value, updatedById: adminId },
+    update: { value, updatedById: adminId },
+  });
+  console.log(`[seed] app_version set: minVersion=${value.minVersion} downloadUrl=${value.downloadUrl}`);
+}
+
 async function main(): Promise<void> {
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+    throw new Error('SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are required for prisma seed.');
+  }
   const adminId = await ensureUser(ADMIN_EMAIL, ADMIN_PASSWORD, 'Admin', 'ADMIN');
   await ensureSampleTemplate(adminId);
+  await ensureAppVersion(adminId);
 }
 
 main()

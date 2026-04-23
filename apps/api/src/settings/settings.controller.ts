@@ -17,18 +17,19 @@ import {
   updateSystemComfyDtoSchema,
   updateUserComfyDtoSchema,
   type ComfyConfigView,
+  type ComfyResourcesResponse,
   type Me,
   type UpdateSystemComfyDto,
   type UpdateUserComfyDto,
 } from '@comfyremote/shared';
 
 import { AuditService } from '../audit/audit.service';
-import { CurrentUser, Roles } from '../auth/auth.decorators';
+import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
 import { RolesGuard } from '../auth/roles.guard';
 import { ComfyGateway } from '../comfy/comfy.gateway';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 
-import { SettingsService } from './settings.service';
+import { SettingsService, type AppVersionInfo } from './settings.service';
 
 interface ProbeResult {
   ok: boolean;
@@ -55,6 +56,26 @@ export class SettingsController {
   @Get('comfy')
   getComfy(@CurrentUser() user: Me): Promise<ComfyConfigView> {
     return this.settings.getConfigView(user);
+  }
+
+  @Get('comfy/resources')
+  async getComfyResources(
+    @CurrentUser() user: Me,
+  ): Promise<ComfyResourcesResponse> {
+    const view = await this.settings.getConfigView(user);
+    const res = await this.comfy.getResources(view.effective.baseUrl);
+    if (!res.ok) {
+      return {
+        source: 'unavailable',
+        checkpoints: [],
+        checkpointConfigs: [],
+        loras: [],
+        vaes: [],
+        controlnets: [],
+        error: res.error,
+      };
+    }
+    return { source: 'object_info', ...res.resources };
   }
 
   /**
@@ -128,6 +149,52 @@ export class SettingsController {
       source: view.effective.source,
       error: res.error,
     };
+  }
+
+  // ---------- App version ----------
+
+  /**
+   * GET /settings/app-version (public, no auth)
+   * Returns the minimum required app version and download URL.
+   */
+  @Public()
+  @Get('app-version')
+  async getAppVersion(): Promise<AppVersionInfo | null> {
+    return this.settings.getAppVersion();
+  }
+
+  /**
+   * PATCH /settings/app-version (admin only)
+   * Set the minimum required app version and download URL.
+   */
+  @Patch('app-version')
+  @UseGuards(RolesGuard)
+  @Roles(ROLES.ADMIN)
+  async setAppVersion(
+    @Body() body: { minVersion?: unknown; downloadUrl?: unknown },
+    @CurrentUser() user: Me,
+    @Req() req: Request,
+  ): Promise<AppVersionInfo> {
+    const minVersion = typeof body?.minVersion === 'string' ? body.minVersion.trim() : '';
+    const downloadUrl = typeof body?.downloadUrl === 'string' ? body.downloadUrl.trim() : '';
+    if (!minVersion || !downloadUrl) {
+      throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
+        message: 'minVersion and downloadUrl are required.',
+      });
+    }
+    const result = await this.settings.setAppVersion({ minVersion, downloadUrl }, user.id);
+    await this.audit.record({
+      action: 'settings.app_version',
+      userId: user.id,
+      targetType: 'system_setting',
+      targetId: 'app_version',
+      requestId: req.requestId ?? null,
+      ip: req.ip ?? null,
+      userAgent: req.headers['user-agent'] ?? null,
+      payload: { minVersion, downloadUrl },
+    });
+    return result;
   }
 
   /**

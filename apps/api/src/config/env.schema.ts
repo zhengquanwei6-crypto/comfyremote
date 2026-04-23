@@ -18,6 +18,7 @@ export const envSchema = z.object({
   API_GLOBAL_PREFIX: z.string().default('api/v1'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  PUBLIC_API_BASE_URL: z.string().url().default('http://localhost:4000/api/v1'),
 
   // Datastore
   DATABASE_URL: z.string().url(),
@@ -51,6 +52,23 @@ export const envSchema = z.object({
   COMFYUI_WS_URL: z.string().default('ws://localhost:8188/ws'),
   COMFYUI_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
 
+  // LLM enhancement (optional; never required for generation)
+  LLM_ENABLED: booleanFromString.default(false),
+  LLM_PROVIDER: z.enum(['SILICONFLOW', 'GEMINI']).default('SILICONFLOW'),
+  SILICONFLOW_API_KEY: z.string().optional(),
+  SILICONFLOW_BASE_URL: z.string().url().default('https://api.siliconflow.cn/v1'),
+  SILICONFLOW_MODEL: z.string().default('deepseek-ai/DeepSeek-V3.1'),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_BASE_URL: z
+    .string()
+    .url()
+    .default('https://generativelanguage.googleapis.com/v1beta'),
+  GEMINI_MODEL: z.string().default('gemini-3-flash-preview'),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(8_000),
+
+  // Job execution
+  JOB_MAX_EXECUTION_MS: z.coerce.number().int().positive().default(10 * 60_000),
+
   // Upload limits
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().positive().default(50),
 
@@ -58,6 +76,7 @@ export const envSchema = z.object({
   RATE_LIMIT_LOGIN_PER_MIN: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_SUBMIT_PER_MIN: z.coerce.number().int().positive().default(30),
   RATE_LIMIT_UPLOAD_PER_MIN: z.coerce.number().int().positive().default(60),
+  RATE_LIMIT_PUBLIC_RELEASE_PER_MIN: z.coerce.number().int().positive().default(120),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

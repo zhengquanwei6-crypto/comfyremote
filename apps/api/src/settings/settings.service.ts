@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 
 import {
   deriveComfyWsUrl,
+  PLATFORMS,
+  RELEASE_STATUSES,
   ROLES,
   type ComfyConfigView,
   type Me,
@@ -13,6 +15,12 @@ import type { AppEnv } from '../config/env.schema';
 import { PrismaService } from '../prisma/prisma.service';
 
 const SYSTEM_KEY_COMFY = 'comfy';
+const SYSTEM_KEY_APP_VERSION = 'app_version';
+
+export interface AppVersionInfo {
+  minVersion: string;
+  downloadUrl: string;
+}
 
 interface ComfySystemValue {
   baseUrl: string;
@@ -33,12 +41,14 @@ interface ComfySystemValue {
 export class SettingsService {
   private readonly logger = new Logger(SettingsService.name);
   private readonly envBaseUrl: string;
+  private readonly publicApiBaseUrl: string;
 
   constructor(
     private readonly prisma: PrismaService,
     config: ConfigService<AppEnv, true>,
   ) {
     this.envBaseUrl = config.get('COMFYUI_BASE_URL', { infer: true }).replace(/\/+$/, '');
+    this.publicApiBaseUrl = config.get('PUBLIC_API_BASE_URL', { infer: true }).replace(/\/+$/, '');
   }
 
   /**
@@ -56,6 +66,12 @@ export class SettingsService {
     const sys = await this.readSystem();
     if (sys?.baseUrl) return this.normalize(sys.baseUrl);
 
+    return this.envBaseUrl;
+  }
+
+  async resolveDefaultBaseUrl(): Promise<string> {
+    const sys = await this.readSystem();
+    if (sys?.baseUrl) return this.normalize(sys.baseUrl);
     return this.envBaseUrl;
   }
 
@@ -123,6 +139,59 @@ export class SettingsService {
     });
   }
 
+  // ---------- App version ----------
+
+  async getAppVersion(): Promise<AppVersionInfo | null> {
+    const latest = await this.prisma.appRelease.findFirst({
+      where: {
+        platform: PLATFORMS.ANDROID,
+        status: RELEASE_STATUSES.PUBLISHED,
+      },
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
+      include: {
+        artifacts: {
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+        },
+      },
+    });
+    const artifact = latest?.artifacts[0];
+    if (latest && artifact) {
+      return {
+        minVersion: latest.version,
+        downloadUrl: this.buildReleaseDownloadUrl(latest.id, artifact.id),
+      };
+    }
+
+    const row = await this.prisma.systemSetting.findUnique({
+      where: { key: SYSTEM_KEY_APP_VERSION },
+    });
+    if (!row) return null;
+    const v = row.value as unknown;
+    if (
+      v &&
+      typeof v === 'object' &&
+      'minVersion' in v &&
+      'downloadUrl' in v &&
+      typeof (v as AppVersionInfo).minVersion === 'string' &&
+      typeof (v as AppVersionInfo).downloadUrl === 'string'
+    ) {
+      return { minVersion: (v as AppVersionInfo).minVersion, downloadUrl: (v as AppVersionInfo).downloadUrl };
+    }
+    return null;
+  }
+
+  async setAppVersion(info: AppVersionInfo, adminId: string): Promise<AppVersionInfo> {
+    const json = info as unknown as Prisma.InputJsonValue;
+    await this.prisma.systemSetting.upsert({
+      where: { key: SYSTEM_KEY_APP_VERSION },
+      create: { key: SYSTEM_KEY_APP_VERSION, value: json, updatedById: adminId },
+      update: { value: json, updatedById: adminId },
+    });
+    this.logger.log(`app version set to min=${info.minVersion} url=${info.downloadUrl} by admin=${adminId}`);
+    return info;
+  }
+
   private async readSystem(): Promise<ComfySystemValue | null> {
     const row = await this.prisma.systemSetting.findUnique({
       where: { key: SYSTEM_KEY_COMFY },
@@ -142,5 +211,9 @@ export class SettingsService {
 
   private normalize(url: string): string {
     return url.trim().replace(/\/+$/, '');
+  }
+
+  private buildReleaseDownloadUrl(releaseId: string, artifactId: string): string {
+    return `${this.publicApiBaseUrl}/public/releases/${encodeURIComponent(releaseId)}/download/${encodeURIComponent(artifactId)}`;
   }
 }

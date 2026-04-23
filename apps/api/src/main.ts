@@ -3,23 +3,37 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
+import helmet from 'helmet';
 
 import { AppModule } from './app.module';
 import type { AppEnv } from './config/env.schema';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
   });
 
   const config = app.get<ConfigService<AppEnv, true>>(ConfigService);
   const logger = new Logger('Bootstrap');
 
+  // Security headers
+  app.use(helmet());
+
+  // Body size limits — prevents oversized payloads on non-upload routes.
+  // Upload routes have their own limit configured via Caddy (100 MB).
+  app.useBodyParser('json', { limit: '2mb' });
+  app.useBodyParser('urlencoded', { limit: '2mb' });
+
   app.setGlobalPrefix(config.get('API_GLOBAL_PREFIX', { infer: true }));
 
+  const rawOrigin = config.get('CORS_ORIGIN', { infer: true });
+  const corsOrigin = rawOrigin.includes(',')
+    ? rawOrigin.split(',').map((s) => s.trim())
+    : rawOrigin;
   app.enableCors({
-    origin: config.get('CORS_ORIGIN', { infer: true }),
+    origin: corsOrigin,
     credentials: true,
     exposedHeaders: ['x-request-id'],
   });

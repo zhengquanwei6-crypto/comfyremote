@@ -17,11 +17,12 @@ import {
   type JobDetail,
   type JobStatus,
   type JobSummary,
+  type LoraStackItem,
   type ListJobsQuery,
   type ListJobsResponse,
   type Me,
-  type ParamBindings,
   type ParamField,
+  type ParamValue,
   type ParamSchema,
 } from '@comfyremote/shared';
 
@@ -35,8 +36,15 @@ import { EventsGateway } from '../ws/events.gateway';
 import { JobQueue } from './job.queue';
 
 interface NormalizedParams {
-  values: Record<string, string | number | boolean | null>;
+  values: Record<string, ParamValue>;
   assetBindings: Array<{ paramKey: string; assetId: string }>;
+}
+
+interface JobOutputForDetail {
+  id: string;
+  outputIndex: number | null;
+  batchIndex: number | null;
+  outputNodeId: string | null;
 }
 
 @Injectable()
@@ -56,7 +64,7 @@ export class JobService {
   async create(userId: string, dto: CreateJobDto): Promise<JobDetail> {
     const template = await this.workflows.findForJobSubmission(dto.workflowTemplateId, userId);
     const schema = template.paramSchema as unknown as ParamSchema;
-    const bindings = template.paramBindings as unknown as ParamBindings;
+    const batchCount = dto.batchCount ?? 1;
 
     const normalized = this.normalizeAndValidateParams(schema, dto.params);
     const assetIds = normalized.assetBindings.map((b) => b.assetId);
@@ -73,6 +81,7 @@ export class JobService {
         userId,
         workflowTemplateId: template.id,
         workflowVersion: template.version,
+        batchCount,
         status: JOB_STATUSES.QUEUED,
         params: normalized.values as unknown as Prisma.InputJsonValue,
         note: dto.note ?? null,
@@ -81,9 +90,24 @@ export class JobService {
       include: { inputs: true, outputs: true },
     });
 
-    await this.queue.enqueue(created.id);
+    try {
+      await this.queue.enqueue(created.id);
+    } catch (err) {
+      // Rollback: mark the job FAILED so it doesn't sit in QUEUED forever.
+      this.logger.error(
+        `enqueue failed for job=${created.id}, rolling back: ${(err as Error).message}`,
+      );
+      await this.prisma.job.update({
+        where: { id: created.id },
+        data: { status: JOB_STATUSES.FAILED, error: 'Failed to enqueue job.' },
+      });
+      throw new BadRequestException({
+        code: ERROR_CODES.INTERNAL_ERROR,
+        message: 'Failed to enqueue job. Please try again.',
+      });
+    }
 
-    return this.toDetail(created, { inputs, outputIds: [] });
+    return this.toDetail(created, { inputs, outputs: [] });
   }
 
   /**
@@ -209,16 +233,24 @@ export class JobService {
     if (user.role !== ROLES.ADMIN || query.mineOnly !== false) where.userId = user.id;
     if (query.status) where.status = query.status;
 
+    const isAdminView = user.role === ROLES.ADMIN && query.mineOnly === false;
     const rows = await this.prisma.job.findMany({
       where,
       take: query.limit + 1,
       ...(query.cursor ? { skip: 1, cursor: { id: query.cursor } } : {}),
       orderBy: { createdAt: 'desc' },
+      ...(isAdminView ? { include: { user: { select: { email: true } } } } : {}),
     });
 
     const hasMore = rows.length > query.limit;
     const sliced = hasMore ? rows.slice(0, query.limit) : rows;
-    const items = sliced.map((r) => this.toSummary(r));
+    const items = sliced.map((r) => {
+      const summary = this.toSummary(r);
+      if (isAdminView && 'user' in r && r.user) {
+        summary.userEmail = (r.user as { email: string }).email;
+      }
+      return summary;
+    });
     const nextCursor =
       hasMore && items.length > 0 ? items[items.length - 1].id : null;
 
@@ -228,7 +260,18 @@ export class JobService {
   async findForUser(userId: string, jobId: string): Promise<JobDetail> {
     const row = await this.prisma.job.findUnique({
       where: { id: jobId },
-      include: { inputs: true, outputs: { select: { id: true } } },
+      include: {
+        inputs: true,
+        outputs: {
+          select: {
+            id: true,
+            outputIndex: true,
+            batchIndex: true,
+            outputNodeId: true,
+          },
+          orderBy: [{ outputIndex: 'asc' }, { createdAt: 'asc' }],
+        },
+      },
     });
     if (!row || row.userId !== userId) {
       throw new NotFoundException({
@@ -238,7 +281,7 @@ export class JobService {
     }
     return this.toDetail(row, {
       inputs: row.inputs.map((i) => ({ paramKey: i.paramKey, assetId: i.assetId })),
-      outputIds: row.outputs.map((o) => o.id),
+      outputs: row.outputs,
     });
   }
 
@@ -273,6 +316,14 @@ export class JobService {
     return res.count > 0;
   }
 
+  async updateRunningPromptId(jobId: string, comfyPromptId: string): Promise<boolean> {
+    const res = await this.prisma.job.updateMany({
+      where: { id: jobId, status: JOB_STATUSES.RUNNING },
+      data: { comfyPromptId },
+    });
+    return res.count > 0;
+  }
+
   async updateProgress(
     jobId: string,
     progress: number,
@@ -286,15 +337,6 @@ export class JobService {
 
   async markSucceeded(jobId: string, outputAssetIds: string[]): Promise<boolean> {
     const result = await this.prisma.$transaction(async (tx) => {
-      // Attach outputs to the job regardless of cancellation state so the
-      // images aren't orphaned in storage; the guarded status update below
-      // is the only thing that won't fire if the job was cancelled.
-      if (outputAssetIds.length > 0) {
-        await tx.asset.updateMany({
-          where: { id: { in: outputAssetIds } },
-          data: { jobId },
-        });
-      }
       const upd = await tx.job.updateMany({
         where: { id: jobId, status: { notIn: [...TERMINAL_JOB_STATUSES] } },
         data: {
@@ -303,7 +345,14 @@ export class JobService {
           completedAt: new Date(),
         },
       });
-      return upd.count > 0;
+      if (upd.count === 0) return false;
+      if (outputAssetIds.length > 0) {
+        await tx.asset.updateMany({
+          where: { id: { in: outputAssetIds } },
+          data: { jobId },
+        });
+      }
+      return true;
     });
     return result;
   }
@@ -318,6 +367,14 @@ export class JobService {
       },
     });
     return res.count > 0;
+  }
+
+  async canWorkerContinue(jobId: string): Promise<boolean> {
+    const row = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      select: { status: true },
+    });
+    return Boolean(row && !TERMINAL_JOB_STATUSES.includes(row.status as JobStatus));
   }
 
   // ---------- Cancel ----------
@@ -398,6 +455,20 @@ export class JobService {
     return this.findForUser(userId, jobId);
   }
 
+  async cancelAsAdmin(jobId: string): Promise<JobDetail> {
+    const existing = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      select: { userId: true },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Job not found.',
+      });
+    }
+    return this.cancel(existing.userId, jobId);
+  }
+
   // ---------- helpers ----------
 
   private normalizeAndValidateParams(
@@ -417,9 +488,9 @@ export class JobService {
           });
         }
         if (field.default !== undefined) {
-          values[field.key] = field.default as string | number | boolean;
+          values[field.key] = field.default as ParamValue;
         } else if (field.type !== 'asset') {
-          values[field.key] = null;
+          values[field.key] = field.type === 'lora_stack' ? [] : null;
         }
         continue;
       }
@@ -427,7 +498,7 @@ export class JobService {
       if (field.type === 'asset') {
         assetBindings.push({ paramKey: field.key, assetId: parsed as string });
       } else {
-        values[field.key] = parsed as string | number | boolean;
+        values[field.key] = parsed as ParamValue;
       }
     }
     return { values, assetBindings };
@@ -436,7 +507,7 @@ export class JobService {
   private parseFieldValue(
     field: ParamField,
     raw: unknown,
-  ): string | number | boolean {
+  ): string | number | boolean | LoraStackItem[] {
     switch (field.type) {
       case 'string': {
         if (typeof raw !== 'string') {
@@ -466,7 +537,62 @@ export class JobService {
         if (typeof raw !== 'string') throw this.invalid(field.key, 'must be an asset id string');
         return raw;
       }
+      case 'lora_stack': {
+        if (!Array.isArray(raw)) {
+          throw this.invalid(field.key, 'must be an array of LoRA items');
+        }
+        const maxItems = field.maxItems ?? 16;
+        if (raw.length > maxItems) {
+          throw this.invalid(field.key, `must contain at most ${maxItems} items`);
+        }
+        return raw.map((item, index) =>
+          this.parseLoraStackItem(field.key, index, item),
+        );
+      }
     }
+  }
+
+  private parseLoraStackItem(
+    fieldKey: string,
+    index: number,
+    raw: unknown,
+  ): LoraStackItem {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw this.invalid(fieldKey, `item ${index + 1} must be an object`);
+    }
+    const item = raw as Record<string, unknown>;
+    const loraName =
+      typeof item.loraName === 'string' ? item.loraName.trim() : '';
+    const strengthModel = Number(item.strengthModel);
+    const strengthClip = Number(item.strengthClip);
+    const enabled =
+      typeof item.enabled === 'boolean'
+        ? item.enabled
+        : item.enabled === 'true'
+          ? true
+          : item.enabled === 'false'
+            ? false
+            : null;
+
+    if (!loraName) {
+      throw this.invalid(fieldKey, `item ${index + 1} must specify loraName`);
+    }
+    if (!Number.isFinite(strengthModel)) {
+      throw this.invalid(fieldKey, `item ${index + 1} must specify a valid strengthModel`);
+    }
+    if (!Number.isFinite(strengthClip)) {
+      throw this.invalid(fieldKey, `item ${index + 1} must specify a valid strengthClip`);
+    }
+    if (enabled === null) {
+      throw this.invalid(fieldKey, `item ${index + 1} must specify enabled as boolean`);
+    }
+
+    return {
+      enabled,
+      loraName,
+      strengthModel,
+      strengthClip,
+    };
   }
 
   private invalid(key: string, why: string): BadRequestException {
@@ -482,6 +608,7 @@ export class JobService {
       userId: row.userId,
       workflowTemplateId: row.workflowTemplateId,
       workflowVersion: row.workflowVersion,
+      batchCount: row.batchCount,
       status: row.status as JobStatus,
       progress: row.progress,
       currentNode: row.currentNode,
@@ -497,16 +624,23 @@ export class JobService {
     row: PrismaJob,
     extras: {
       inputs: Array<{ paramKey: string; assetId: string }>;
-      outputIds: string[];
+      outputs: JobOutputForDetail[];
     },
   ): JobDetail {
+    const outputItems = extras.outputs.map((o, index) => ({
+      assetId: o.id,
+      outputIndex: o.outputIndex ?? index,
+      batchIndex: o.batchIndex ?? index,
+      nodeId: o.outputNodeId,
+    }));
     return {
       ...this.toSummary(row),
-      params: (row.params as unknown) as Record<string, unknown>,
+      params: (row.params as unknown) as Record<string, ParamValue>,
       note: row.note,
       comfyPromptId: row.comfyPromptId,
       inputAssetIds: extras.inputs.map((i) => i.assetId),
-      outputAssetIds: extras.outputIds,
+      outputAssetIds: outputItems.map((o) => o.assetId),
+      outputItems,
     };
   }
 

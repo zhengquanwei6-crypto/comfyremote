@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Asset as PrismaAsset } from '@prisma/client';
+import type { Asset as PrismaAsset, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 
@@ -16,8 +16,13 @@ import {
   ERROR_CODES,
   type Asset,
   type AssetUploadTicket,
+  type BulkOutputMutationResult,
+  type ClearOutputGalleryResult,
   type CompleteAssetUploadDto,
   type CreateAssetUploadDto,
+  type ListOutputGalleryResponse,
+  type OutputGalleryScope,
+  type OutputGalleryItem,
 } from '@comfyremote/shared';
 
 import type { AppEnv } from '../config/env.schema';
@@ -112,7 +117,7 @@ export class AssetService {
     if (asset.userId !== userId) {
       throw new ForbiddenException({
         code: ERROR_CODES.FORBIDDEN,
-        message: 'Cannot complete another user\u0027s asset.',
+        message: 'Cannot complete another user\'s asset.',
       });
     }
     if (asset.status === ASSET_STATUSES.READY) {
@@ -155,7 +160,7 @@ export class AssetService {
     if (asset.userId !== userId) {
       throw new ForbiddenException({
         code: ERROR_CODES.FORBIDDEN,
-        message: 'Cannot access another user\u0027s asset.',
+        message: 'Cannot access another user\'s asset.',
       });
     }
     return asset;
@@ -166,10 +171,162 @@ export class AssetService {
     return this.toAssetWithDownloadUrl(row);
   }
 
-  /**
-   * Resolve a set of INPUT/MASK asset ids belonging to the given user and
-   * make sure they are READY. Used by JobService before enqueueing.
-   */
+  async listOutputsForUser(
+    userId: string,
+    query: { limit?: number; cursor?: string },
+  ): Promise<ListOutputGalleryResponse> {
+    const limit = Math.max(1, Math.min(100, query.limit ?? 50));
+    const rows = await this.prisma.asset.findMany({
+      where: {
+        userId,
+        type: ASSET_TYPES.OUTPUT,
+        status: ASSET_STATUSES.READY,
+        deletedAt: null,
+      },
+      take: limit + 1,
+      ...(query.cursor ? { skip: 1, cursor: { id: query.cursor } } : {}),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: {
+        job: {
+          select: {
+            id: true,
+            workflowTemplateId: true,
+            workflowVersion: true,
+            createdAt: true,
+            workflowTemplate: { select: { name: true } },
+          },
+        },
+      },
+    });
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = await Promise.all(
+      sliced.map(async (row): Promise<OutputGalleryItem> => {
+        const asset = await this.toAssetWithDownloadUrl(row);
+        return {
+          ...asset,
+          job: row.job
+            ? {
+                id: row.job.id,
+                workflowTemplateId: row.job.workflowTemplateId,
+                workflowName: row.job.workflowTemplate.name,
+                workflowVersion: row.job.workflowVersion,
+                createdAt: row.job.createdAt.toISOString(),
+              }
+            : null,
+        };
+      }),
+    );
+    return {
+      items,
+      nextCursor: hasMore && items.length > 0 ? items[items.length - 1].id : null,
+    };
+  }
+
+  async updateOutputPrivacy(
+    userId: string,
+    assetId: string,
+    isPrivate: boolean,
+  ): Promise<Asset> {
+    const row = await this.assertMutableOutput(userId, assetId);
+    const updated = await this.prisma.asset.update({
+      where: { id: row.id },
+      data: { isPrivate },
+    });
+    return this.toAsset(updated);
+  }
+
+  async deleteOutput(userId: string, assetId: string): Promise<Asset> {
+    const row = await this.assertMutableOutput(userId, assetId);
+    const deleted = await this.softDeleteOutputRow(row);
+    return this.toAsset(deleted);
+  }
+
+  async bulkDeleteOutputs(
+    userId: string,
+    ids: string[],
+  ): Promise<BulkOutputMutationResult> {
+    const result: BulkOutputMutationResult = { succeeded: [], skipped: [] };
+    const rows = await this.prisma.asset.findMany({
+      where: { id: { in: ids }, userId },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row] as const));
+
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (!row) {
+        result.skipped.push({ id, reason: 'not_found' });
+        continue;
+      }
+      if (row.type !== ASSET_TYPES.OUTPUT) {
+        result.skipped.push({ id, reason: 'not_output' });
+        continue;
+      }
+      if (row.deletedAt) {
+        result.skipped.push({ id, reason: 'already_deleted' });
+        continue;
+      }
+      await this.softDeleteOutputRow(row);
+      result.succeeded.push(id);
+    }
+
+    return result;
+  }
+
+  async bulkUpdateOutputPrivacy(
+    userId: string,
+    ids: string[],
+    isPrivate: boolean,
+  ): Promise<BulkOutputMutationResult> {
+    const result: BulkOutputMutationResult = { succeeded: [], skipped: [] };
+    const rows = await this.prisma.asset.findMany({
+      where: { id: { in: ids }, userId },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row] as const));
+
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (!row) {
+        result.skipped.push({ id, reason: 'not_found' });
+        continue;
+      }
+      if (row.type !== ASSET_TYPES.OUTPUT) {
+        result.skipped.push({ id, reason: 'not_output' });
+        continue;
+      }
+      if (row.deletedAt) {
+        result.skipped.push({ id, reason: 'already_deleted' });
+        continue;
+      }
+      await this.prisma.asset.update({
+        where: { id: row.id },
+        data: { isPrivate },
+      });
+      result.succeeded.push(id);
+    }
+
+    return result;
+  }
+
+  async clearOutputGallery(
+    userId: string,
+    scope: OutputGalleryScope,
+  ): Promise<ClearOutputGalleryResult> {
+    const where: Prisma.AssetWhereInput = {
+      userId,
+      type: ASSET_TYPES.OUTPUT,
+      deletedAt: null,
+    };
+    if (scope === 'main') where.isPrivate = false;
+    if (scope === 'private') where.isPrivate = true;
+
+    const rows = await this.prisma.asset.findMany({ where });
+    for (const row of rows) {
+      await this.softDeleteOutputRow(row);
+    }
+    return { deletedCount: rows.length };
+  }
+
   async assertReadyInputs(
     userId: string,
     assetIds: string[],
@@ -185,6 +342,12 @@ export class AssetService {
         throw new BadRequestException({
           code: ERROR_CODES.JOB_INVALID_PARAMS,
           message: `Asset ${id} not found or not owned by current user.`,
+        });
+      }
+      if (row.deletedAt) {
+        throw new BadRequestException({
+          code: ERROR_CODES.JOB_INVALID_PARAMS,
+          message: `Asset ${id} has been deleted.`,
         });
       }
       if (row.status !== ASSET_STATUSES.READY) {
@@ -205,7 +368,11 @@ export class AssetService {
 
   async toAssetWithDownloadUrl(row: PrismaAsset): Promise<Asset> {
     const base = this.toAsset(row);
-    if (row.status === ASSET_STATUSES.READY) {
+    if (
+      row.status === ASSET_STATUSES.READY &&
+      !row.deletedAt &&
+      row.type !== ASSET_TYPES.THUMBNAIL
+    ) {
       try {
         base.downloadUrl = await this.storage.presignGet(row.storageKey);
       } catch (err) {
@@ -226,13 +393,55 @@ export class AssetService {
       mimeType: row.mimeType,
       sizeBytes: row.sizeBytes,
       storageKey: row.storageKey,
+      filename: row.filename,
       downloadUrl: null,
       width: row.width,
       height: row.height,
       checksum: row.checksum,
       jobId: row.jobId,
+      outputIndex: row.outputIndex,
+      batchIndex: row.batchIndex,
+      outputNodeId: row.outputNodeId,
+      isPrivate: row.isPrivate,
+      deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+      isDeleted: Boolean(row.deletedAt),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  private async assertMutableOutput(
+    userId: string,
+    assetId: string,
+  ): Promise<PrismaAsset> {
+    const row = await this.findForUser(userId, assetId);
+    if (row.type !== ASSET_TYPES.OUTPUT) {
+      throw new BadRequestException({
+        code: ERROR_CODES.BAD_REQUEST,
+        message: 'Only output assets can be managed from the gallery.',
+      });
+    }
+    if (row.deletedAt) {
+      throw new BadRequestException({
+        code: ERROR_CODES.BAD_REQUEST,
+        message: 'Output asset has already been deleted.',
+      });
+    }
+    return row;
+  }
+
+  private async softDeleteOutputRow(row: PrismaAsset): Promise<PrismaAsset> {
+    const updated = await this.prisma.asset.update({
+      where: { id: row.id },
+      data: { deletedAt: new Date() },
+    });
+    try {
+      await this.storage.deleteObject(row.storageKey);
+    } catch (err) {
+      this.logger.warn(
+        `failed to delete storage object for asset=${row.id}: ${(err as Error).message}`,
+      );
+    }
+    return updated;
   }
 }
