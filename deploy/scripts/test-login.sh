@@ -2,7 +2,10 @@
 # Smoke-test login against the VPS API (direct + via Caddy).
 set -euo pipefail
 
-BODY='{"email":"admin@example.com","password":"adminpass123"}'
+: "${SMOKE_ADMIN_EMAIL:?Set SMOKE_ADMIN_EMAIL before running this smoke test.}"
+: "${SMOKE_ADMIN_PASSWORD:?Set SMOKE_ADMIN_PASSWORD before running this smoke test.}"
+
+BODY=$(node -e "console.log(JSON.stringify({email: process.env.SMOKE_ADMIN_EMAIL, password: process.env.SMOKE_ADMIN_PASSWORD}))")
 
 echo "=== body ==="
 echo "$BODY"

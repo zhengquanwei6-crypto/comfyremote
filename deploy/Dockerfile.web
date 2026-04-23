@@ -1,10 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage build for the ComfyRemote Next.js Web app.
-# Monorepo (pnpm workspaces): packages/shared must build before apps/web.
 
 ARG NODE_VERSION=20-alpine
 
-# ---------- deps ---------------------------------------------------------
 FROM node:${NODE_VERSION} AS deps
 RUN apk add --no-cache libc6-compat \
  && corepack enable \
@@ -17,7 +15,6 @@ COPY apps/web/package.json apps/web/package.json
 
 RUN pnpm install --frozen-lockfile
 
-# ---------- build --------------------------------------------------------
 FROM deps AS build
 WORKDIR /app
 
@@ -29,14 +26,12 @@ RUN rm -f packages/shared/tsconfig.tsbuildinfo packages/shared/dist/tsconfig.tsb
 
 COPY apps/web apps/web
 
-# Build-time env: the browser needs to know the API URL
 ARG NEXT_PUBLIC_API_BASE_URL=https://api.jellybook.xyz/api/v1
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN pnpm --filter @comfyremote/web build
+RUN pnpm --filter @comfyremote/web exec -- next build
 
-# ---------- runtime ------------------------------------------------------
 FROM node:${NODE_VERSION} AS runtime
 RUN apk add --no-cache libc6-compat tini
 WORKDIR /app

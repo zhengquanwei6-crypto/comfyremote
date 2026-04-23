@@ -1,6 +1,6 @@
 {
   "name": "comfyremote",
-  "version": "0.1.0",
+  "version": "3.35.4",
   "private": true,
   "packageManager": "pnpm@9.15.0",
   "engines": {
@@ -8,8 +8,8 @@
     "pnpm": ">=9.0.0"
   },
   "scripts": {
-    "build:shared": "pnpm --filter @comfyremote/shared run build",
-    "dev:shared": "pnpm --filter @comfyremote/shared run dev",
+    "build:shared": "pnpm exec tsc -p packages/shared/tsconfig.json --incremental false",
+    "dev:shared": "pnpm exec tsc -p packages/shared/tsconfig.json --watch",
     "dev:api": "pnpm --filter @comfyremote/api run dev",
     "dev:web": "pnpm --filter @comfyremote/web run dev",
     "dev": "pnpm build:shared && pnpm -r --parallel --filter !@comfyremote/shared run dev",
@@ -21,6 +21,9 @@
     "prisma:deploy": "pnpm --filter @comfyremote/api run prisma:deploy",
     "prisma:seed": "pnpm --filter @comfyremote/api run prisma:seed",
     "prisma:studio": "pnpm --filter @comfyremote/api run prisma:studio",
+    "verify:release": "powershell -ExecutionPolicy Bypass -File ./scripts/verify-release.ps1",
+    "preflight:vps": "powershell -ExecutionPolicy Bypass -File ./scripts/vps-preflight.ps1",
+    "deploy:vps:safe": "powershell -ExecutionPolicy Bypass -File ./deploy/scripts/deploy-vps-safe.ps1",
     "db:up": "docker compose up -d postgres redis minio",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d postgres redis minio"

@@ -1,362 +1,172 @@
 # ComfyRemote
 
-A mobile-first remote control console for ComfyUI workflows. Users select a
-pre-authored `WorkflowTemplate`, fill in a small set of parameters (with
-optional image/mask inputs), and submit a job. The backend queues the job via
-BullMQ, submits the resulting prompt to a ComfyUI instance, polls for
-completion, and pushes progress/status updates to the browser over WebSocket.
+ComfyRemote 是一个**移动优先的 ComfyUI 智能远程控制台**。
 
-**V1 explicitly does not** include a node editor. Workflow graphs live
-server-side; the phone is a remote control, not an editor. ComfyUI is never
-exposed publicly — every external request flows through the business API.
+它当前的目标不是公开商业化发布，而是把一条适合持续内测的产品主链路打磨稳定：
 
----
+- 手机端作为普通用户主入口
+- Web 端优先承担管理后台、发布管理和运营辅助
+- LLM 作为增强层接入，但任何 LLM 故障都不得影响登录、上传工作流、生图、任务查看、结果下载和版本更新
 
-## Tech stack
+## 当前能力概览
 
-- **Frontend** — Next.js 15 (App Router) · TypeScript · Tailwind CSS · shadcn/ui primitives · TanStack Query · Zustand · PWA manifest
-- **Backend** — NestJS 10 · Prisma 5 · PostgreSQL 16 · Redis 7 · BullMQ 5 · WebSocket (ws) · `@nestjs/jwt` · `@node-rs/argon2`
-- **Storage** — MinIO (S3-compatible) with presigned PUT / GET
-- **Monorepo** — pnpm workspace (`packages/*`, `apps/*`), Docker Compose for infra
+### 用户侧
 
----
+- 登录、注册、刷新 token
+- 工作流列表、详情、上传与智能分析
+- 动态工作流表单
+- 单任务批量生成
+- 任务详情、失败诊断、重新生成、取消任务
+- 输出图库、收藏、筛选、分享
+- 参数预设保存、重命名、删除
+- Android 客户端更新检查与 APK 下载
 
-## Repository layout
+### 管理侧
 
-```
-comfyremote/
-├── apps/
-│   ├── api/                       # NestJS backend (HTTP + WS + BullMQ worker)
-│   │   ├── prisma/
-│   │   │   ├── schema.prisma      # Single source of truth for DB schema
-│   │   │   └── seed.ts            # Creates admin / demo users + sample template
-│   │   └── src/
-│   │       ├── assets/            # Asset upload: presigned PUT + complete
-│   │       ├── audit/             # AuditLog writer (non-throwing)
-│   │       ├── auth/              # register / login / me, JwtGuard, RolesGuard
-│   │       ├── comfy/             # HTTP client for ComfyUI (prompt / history / view / upload)
-│   │       ├── common/            # request-id middleware, filter, interceptor, zod pipe
-│   │       ├── config/            # zod-validated env
-│   │       ├── health/            # /health (public)
-│   │       ├── jobs/              # Job CRUD + BullMQ Queue + Worker/Processor
-│   │       ├── prisma/            # PrismaService module
-│   │       ├── redis/             # ioredis service
-│   │       ├── storage/           # AWS SDK v3 S3 client
-│   │       ├── user/              # UserService
-│   │       ├── workflows/         # WorkflowTemplate CRUD (admin-gated writes)
-│   │       └── ws/                # EventsGateway (subscribe / unsubscribe only)
-│   └── web/                       # Next.js 15 App Router mobile-first client
-│       └── src/
-│           ├── app/
-│           │   ├── (auth)/        # login / register (no bottom nav)
-│           │   └── (app)/         # workflows / jobs / profile (with bottom nav)
-│           ├── components/
-│           │   ├── ui/            # shadcn-style primitives (Button/Input/Card/Badge/Label)
-│           │   ├── bottom-nav.tsx
-│           │   ├── providers.tsx  # QueryClient provider
-│           │   └── workflow-form.tsx  # Dynamic form from paramSchema
-│           └── lib/
-│               ├── api-client.ts  # fetch wrapper with ApiResponse envelope
-│               ├── stores/auth-store.ts  # zustand (accessToken + me persisted)
-│               ├── utils.ts
-│               └── ws-client.ts   # WebSocket subscription helper
-├── packages/
-│   └── shared/                    # @comfyremote/shared — frozen cross-layer contracts
-│       └── src/
-│           ├── constants.ts       # ROLES / JOB_STATUSES / ASSET_TYPES / ERROR_CODES / WS_TOPICS
-│           ├── contracts/
-│           │   ├── api.ts         # ApiResponse envelope
-│           │   └── ws.ts          # ClientEvent (subscribe/unsubscribe) / ServerEvent
-│           └── schemas/           # zod DTOs + response TypeScript types
-│               ├── auth.ts
-│               ├── asset.ts
-│               ├── job.ts
-│               └── workflow.ts
-├── docker-compose.yml             # postgres / redis / minio + minio-init
-├── .env.example                   # Canonical env names; copy to .env before first run
-├── pnpm-workspace.yaml
-└── tsconfig.base.json
+- 管理后台登录
+- 用户管理
+- 全站任务筛选与取消
+- 工作流上下架与共享
+- 发布管理、APK artifact 上传、版本发布
+- 审计日志与基础统计
+
+### AI 增强
+
+- 提示词优化
+- 风格改写
+- 负向提示词生成
+- 工作流智能分析
+- 任务失败诊断
+
+## 技术栈
+
+- Monorepo：pnpm workspace
+- API：NestJS、Prisma、PostgreSQL、Redis、BullMQ、MinIO、WebSocket
+- Web：Next.js 15、React、Tailwind、TanStack Query、Zustand
+- Mobile：Expo、React Native、React Navigation、TanStack Query、Zustand
+- Shared：`@comfyremote/shared` 作为 DTO、schema、常量和协议的单一来源
+
+## 仓库结构
+
+```text
+D:\webcomfyui
+├─ apps
+│  ├─ api
+│  ├─ mobile
+│  └─ web
+├─ deploy
+├─ packages
+│  └─ shared
+├─ scripts
+├─ FEATURE_ROADMAP_PLAN.md
+├─ PROJECT_HANDOFF_PLAN.md
+├─ EXECUTION_BACKLOG.md
+└─ RELEASE_QA_CHECKLIST.md
 ```
 
----
+## 快速开始
 
-## Prerequisites
-
-- Node.js ≥ 20.11
-- pnpm ≥ 9
-- Docker + Docker Compose
-- A reachable ComfyUI instance (default `http://localhost:8188`) — required
-  for jobs to actually run; the rest of the system boots and works without it.
-
----
-
-## First-time setup
+### 1. 安装依赖
 
 ```powershell
-# 1. Clone, install
 pnpm install
+```
 
-# 2. Prepare env
+### 2. 准备环境变量
+
+```powershell
 Copy-Item .env.example .env
-# (On macOS/Linux: cp .env.example .env)
-# Rotate JWT_*_SECRET before any non-local deployment (must be ≥ 32 chars).
+```
 
-# 3. Start infra (postgres + redis + minio + auto-create bucket)
+然后根据本地环境填写：
+
+- PostgreSQL / Redis / MinIO
+- JWT secrets
+- ComfyUI 地址
+- LLM 配置
+
+### 3. 启动基础依赖
+
+```powershell
 pnpm db:up
+```
 
-# 4. Build the shared package (API and Web both depend on its compiled output)
-pnpm build:shared
+### 4. 生成 Prisma Client 与数据库
 
-# 5. Generate Prisma client + run migrations
+```powershell
 pnpm prisma:generate
-pnpm prisma:migrate    # applies schema, creates tables
-
-# 6. Seed demo data (admin + demo user + sample workflow template)
+pnpm prisma:migrate
 pnpm prisma:seed
 ```
 
-Seed creates:
-
-- `admin@example.com / adminpass123` (role `ADMIN`)
-- `demo@example.com / demopass123` (role `USER`)
-- One sample `WorkflowTemplate` named **Hello SDXL (demo)**
-
----
-
-## Run in development
-
-Open two terminals:
+### 5. 启动开发环境
 
 ```powershell
-# Terminal 1: API + BullMQ worker (same process)
+pnpm build:shared
+pnpm dev
+```
+
+常用单独启动命令：
+
+```powershell
 pnpm dev:api
-
-# Terminal 2: Next.js web
 pnpm dev:web
+pnpm dev:shared
 ```
 
-- API: <http://localhost:4000/api/v1>
-- Web: <http://localhost:3000>
-- MinIO Console: <http://localhost:9001> (`minioadmin` / `minioadmin`)
-- Prisma Studio: `pnpm prisma:studio`
+## 常用命令
 
----
-
-## End-to-end smoke test
+### 统一发布验收
 
 ```powershell
-# Health check (public)
-curl.exe http://localhost:4000/api/v1/health
-
-# Login (demo user)
-curl.exe -sS -X POST http://localhost:4000/api/v1/auth/login `
-  -H "Content-Type: application/json" `
-  -d '{\"email\":\"demo@example.com\",\"password\":\"demopass123\"}'
-
-# In the browser:
-# 1. Open http://localhost:3000
-# 2. Sign in with demo@example.com / demopass123
-# 3. Tap "Hello SDXL (demo)" on the Workflows tab
-# 4. Fill Prompt / Steps / Seed → Submit job
-# 5. You land on the Job detail page; watch status QUEUED → RUNNING
-# 6. If ComfyUI is reachable and the sample checkpoint is loaded, the job
-#    completes, outputs appear in the "Outputs" card, and status flips to
-#    SUCCEEDED.
+pnpm run verify:release
 ```
 
-> The sample `Hello SDXL (demo)` template references
-> `sd_xl_base_1.0.safetensors` and `SaveImage`. Swap the ckpt name or the
-> graph via an admin-only `PATCH /workflows/:id` call if your ComfyUI has
-> different models installed.
-
----
-
-## Import your own ComfyUI workflow
-
-Any ComfyUI workflow can be imported as a `WorkflowTemplate` in two steps:
-**(1)** export the workflow from ComfyUI as **API format** JSON, **(2)**
-describe which node inputs become user-facing form fields, then run the
-importer.
-
-### 1. Export the graph (ComfyUI API format)
-
-In ComfyUI:
-
-1. **Settings → Enable Dev mode Options** (checkbox)
-2. The menu now shows **Save (API Format)** — click it
-3. You'll get a JSON keyed by node id (e.g. `"3": { "inputs": ..., "class_type": "KSampler" }`)
-
-> This is **not** the default "Save" output (which includes UI layout). It
-> must be the API-format export; the importer rejects anything else.
-
-### 2. Write a param spec
-
-Create a small JSON file that lists, for each **user-editable** field, its
-form metadata and which node input it writes into. The importer converts
-this into the frozen `paramSchema + paramBindings` pair the API expects.
-
-Every entry supports the standard `ParamField` keys (`type`, `label`,
-`required`, `default`, `min`, `max`, `step`, `multiline`, `placeholder`,
-`description`, `options`, `assetKind`) plus a `bind: { node, input }`.
-
-A full txt2img example lives at
-[`examples/qwapi.spec.json`](./examples/qwapi.spec.json). Abridged:
-
-```json
-{
-  "params": [
-    { "key": "prompt",   "label": "Prompt",    "type": "string", "required": true, "multiline": true, "bind": { "node": "6", "input": "text" } },
-    { "key": "negative", "label": "Negative",  "type": "string", "multiline": true, "default": "text, watermark", "bind": { "node": "7", "input": "text" } },
-    { "key": "steps",    "label": "Steps",     "type": "number", "min": 1, "max": 80,   "step": 1,    "default": 20,  "bind": { "node": "3", "input": "steps" } },
-    { "key": "cfg",      "label": "CFG scale", "type": "number", "min": 1, "max": 30,   "step": 0.5,  "default": 8,   "bind": { "node": "3", "input": "cfg"   } },
-    { "key": "seed",     "label": "Seed",      "type": "number",                       "step": 1,    "default": 42,  "bind": { "node": "3", "input": "seed"  } },
-    { "key": "width",    "label": "Width",     "type": "number", "min": 256, "max": 1536, "step": 64, "default": 512, "bind": { "node": "5", "input": "width"  } },
-    { "key": "height",   "label": "Height",    "type": "number", "min": 256, "max": 1536, "step": 64, "default": 512, "bind": { "node": "5", "input": "height" } }
-  ]
-}
-```
-
-For an **img2img** graph, add an `asset` field that binds to the load-image
-node:
-
-```json
-{ "key": "input_image", "label": "Input image", "type": "asset",
-  "assetKind": "INPUT", "required": true,
-  "bind": { "node": "10", "input": "image" } }
-```
-
-The job processor will (a) fetch the asset's bytes from MinIO, (b) upload
-them to ComfyUI via `/upload/image`, and (c) substitute the returned
-filename into the bound input before the prompt is submitted — all handled
-by the existing `JobProcessor`; nothing in the graph needs special shape.
-
-### 3. Run the importer
+### VPS 预检
 
 ```powershell
-pnpm --filter @comfyremote/api run import-workflow -- `
-  --graph ./QWAPI.json `
-  --spec  ./examples/qwapi.spec.json `
-  --name  "QWAPI txt2img" `
-  --description "Qwen-Rapid-AIO NSFW text-to-image"
+pnpm run preflight:vps -- -Target root@your-vps-host
 ```
 
-The importer:
+### 安全部署到 VPS
 
-- Validates the graph against `workflowGraphSchema`
-- Translates spec → `paramSchema` + `paramBindings` and runs the same
-  cross-validation the HTTP `POST /workflows` does
-- Upserts under the admin user matched by `--admin-email` (default
-  `admin@example.com`), keyed by `name`
-- Bumps `version` on update only when `graph / paramSchema / paramBindings`
-  actually changes — identical rule to the HTTP service
+```powershell
+pnpm run deploy:vps:safe -- -Target root@your-vps-host
+```
 
-After a successful import the template shows up immediately in `GET
-/workflows` and on the Workflows tab in the web UI.
+### 本地数据库辅助
 
----
+```powershell
+pnpm db:up
+pnpm db:down
+pnpm db:reset
+```
 
-## Frozen contracts (do not drift)
+## 文档入口
 
-- **IDs** — all business PKs are Prisma `cuid()`
-- **AssetType** — `INPUT / MASK / OUTPUT / THUMBNAIL`
-- **JobStatus** — `QUEUED / RUNNING / SUCCEEDED / FAILED / CANCELLED`
-- **WorkflowTemplate.version** — `Int @default(1)`; bumped when
-  `graph / paramSchema / paramBindings` changes
-- **User.isActive** — the single source of truth for account enable/disable.
-  JwtAuthGuard rejects inactive users with `ACCOUNT_DISABLED`.
-- **ClientEvent** — `subscribe` | `unsubscribe` only. Everything else is
-  server-initiated.
-- **AuditLog fields** — `action / userId / targetType / targetId / requestId / ip / userAgent / payload`
-- **requestId** — written by `RequestIdMiddleware` onto `req.requestId` before
-  guards, interceptors, and filters. All three read the same value.
-- **`@comfyremote/shared`** is the single source of truth for types,
-  schemas, constants, and WS message contracts. Consumers (API, Web) import
-  from it; nothing else re-declares these shapes.
+### 产品与路线
 
----
+- [FEATURE_ROADMAP_PLAN.md](./FEATURE_ROADMAP_PLAN.md)
+- [EXECUTION_BACKLOG.md](./EXECUTION_BACKLOG.md)
 
-## API surface (`/api/v1`)
+### 项目交接与执行规范
 
-| Method | Path                   | Auth         | Purpose |
-|--------|------------------------|--------------|---------|
-| GET    | `/health`              | public       | Liveness |
-| POST   | `/auth/register`       | public       | Create account (+ access token) |
-| POST   | `/auth/login`          | public       | Sign in (+ access token) |
-| GET    | `/auth/me`             | Bearer       | Current user info |
-| GET    | `/workflows`           | Bearer       | List active templates (cursor paginated) |
-| GET    | `/workflows/:id`       | Bearer       | Template detail (graph + paramSchema + bindings) |
-| POST   | `/workflows`           | Bearer+ADMIN | Create template |
-| PATCH  | `/workflows/:id`       | Bearer+ADMIN | Update template (auto-bumps version) |
-| DELETE | `/workflows/:id`       | Bearer+ADMIN | Soft delete (`isActive = false`) |
-| POST   | `/assets`              | Bearer       | Request presigned PUT |
-| POST   | `/assets/:id/complete` | Bearer       | Mark asset READY after upload |
-| GET    | `/assets/:id`          | Bearer       | Asset detail (+ presigned GET URL) |
-| POST   | `/jobs`                | Bearer       | Submit a job (validates params against template) |
-| GET    | `/jobs`                | Bearer       | List jobs |
-| GET    | `/jobs/:id`            | Bearer       | Job detail (status, progress, outputs) |
+- [PROJECT_HANDOFF_PLAN.md](./PROJECT_HANDOFF_PLAN.md)
 
-WebSocket endpoint: `ws://localhost:4000/ws?token=<JWT>`. Client sends
-`{ type: 'subscribe', topic: 'job:<jobId>' }`. Server pushes `job.status`,
-`job.progress`, `job.output` events.
+### 发布与部署
 
-All responses are wrapped as `ApiResponse<T>` with `success`, `data`, `error`,
-`requestId`.
+- [RELEASE_QA_CHECKLIST.md](./RELEASE_QA_CHECKLIST.md)
+- [deploy/README.md](./deploy/README.md)
+- [deploy/ROLLBACK_RUNBOOK.md](./deploy/ROLLBACK_RUNBOOK.md)
 
----
+## 当前执行原则
 
-## Architecture notes
+- 手机端优先，但复杂管理能力放在 Web 端
+- 先保证内测稳定性，再做大规模商业化能力
+- 所有跨端接口变化先改 `packages/shared`
+- 不把 APK、token、env、VPN 配置、keystore、日志、压缩包提交进仓库
+- LLM 只做增强，不接管生图主链路
 
-- **Single-process worker** — the BullMQ worker (`JobProcessor`) runs in the
-  same Nest process as the HTTP server for simplicity. To scale, extract it
-  into a dedicated bootstrap target later; `JobQueue` and `JobProcessor`
-  already use separate ioredis connections.
-- **ComfyUI integration** — `ComfyGateway` talks to `/prompt`, `/upload/image`,
-  `/history/:id`, and `/view`. Progress is a polling heuristic (every 2s)
-  rather than a ComfyUI WS subscription, to keep the MVP narrow. A future
-  iteration can subscribe to ComfyUI's own `/ws` with a per-job `client_id`
-  and forward real per-node progress.
-- **Asset upload** — browser → presigned PUT to MinIO directly; server only
-  issues the ticket and later verifies via `HeadObject`. Output assets go
-  through the server (`StorageService.putObject`) since the worker has the
-  bytes in-memory already.
-- **Rate limiting** — per-endpoint `@Throttle(...)` with buckets `login`,
-  `submit`, `upload`; limits driven by env.
-- **Audit trail** — every write path (`auth.*`, `workflow.*`, `asset.*`,
-  `job.submit`) records an `AuditLog` row with `requestId` / `ip` /
-  `userAgent` / structured `payload`.
+## 说明
 
----
-
-## Troubleshooting
-
-- **`prisma:migrate` fails** — postgres container probably isn't ready.
-  Wait for `pnpm db:up` to report healthy, or check `docker ps`.
-- **Web cannot reach API** — `NEXT_PUBLIC_API_BASE_URL` and `CORS_ORIGIN`
-  must agree.
-- **MinIO upload returns 403** — `S3_PUBLIC_ENDPOINT` must be reachable from
-  the browser. On plain localhost dev, default `http://localhost:9000`
-  works.
-- **Job stuck in `RUNNING` forever** — ComfyUI not reachable or returned an
-  error. Check API logs (worker logs line `processing job=...` then
-  detailed error on failure). Worker marks `FAILED` with the error message
-  on any exception.
-- **`pnpm dev:api` fails with `Cannot find module '@comfyremote/shared'`** —
-  run `pnpm build:shared` first; the API imports the compiled `dist/`.
-
----
-
-## Known limitations (intentional, for MVP)
-
-- No refresh tokens — access tokens live 15 minutes (`JWT_ACCESS_TTL_SEC`).
-  When they expire the web client drops to the login page.
-- No cancel button on jobs yet; `JobStatus.CANCELLED` is reserved in the
-  contract but not exposed through an endpoint.
-- Real-time progress is coarse (time-based 0.1→0.9 curve) rather than
-  per-node. `ComfyGateway` already has the HTTP client hooks needed to
-  upgrade this to the upstream ComfyUI WebSocket protocol.
-- Admin management of users (disable / change role) happens in Prisma
-  Studio or psql — no dedicated UI.
-- Outputs are presented as a plain 2-column grid of presigned thumbnails,
-  without an explicit gallery view.
-
-These are follow-up tasks, not blockers for running the MVP.
+旧的 `deploy-v3.x.sh` 脚本和部分历史产物保留在仓库里，仅作参考；当前推荐入口以本文档和 `deploy/README.md` 中列出的脚本为准。

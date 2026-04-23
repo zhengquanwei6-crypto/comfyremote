@@ -10,9 +10,13 @@ const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
 const USERS = [
-  { email: 'admin@example.com', password: 'adminpass123', displayName: 'Admin', role: 'ADMIN' },
-  { email: 'demo@example.com',  password: 'demopass123',  displayName: 'Demo',  role: 'USER'  },
-];
+  {
+    email: process.env.SEED_ADMIN_EMAIL,
+    password: process.env.SEED_ADMIN_PASSWORD,
+    displayName: process.env.SEED_ADMIN_DISPLAY_NAME ?? 'Admin',
+    role: 'ADMIN',
+  },
+].filter((u) => u.email && u.password);
 
 async function hashPassword(plain) {
   return hash(plain, {
@@ -41,11 +45,14 @@ async function ensureUser({ email, password, displayName, role }) {
       role,
     },
   });
-  console.log(`[seed] created: ${lower} / ${password} (role=${role})`);
+  console.log(`[seed] created: ${lower} (role=${role})`);
   return created.id;
 }
 
 (async () => {
+  if (USERS.length === 0) {
+    throw new Error('SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are required.');
+  }
   for (const u of USERS) await ensureUser(u);
   console.log('[seed] done');
 })()

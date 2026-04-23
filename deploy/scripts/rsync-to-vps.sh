@@ -4,8 +4,8 @@
 # Excludes node_modules / dist / mobile / web / .git to keep transfer small.
 #
 # Usage:
-#   bash deploy/scripts/rsync-to-vps.sh root@202.182.102.54
-#   bash deploy/scripts/rsync-to-vps.sh root@202.182.102.54 2222   # custom ssh port
+#   bash deploy/scripts/rsync-to-vps.sh root@202.182.102.34
+#   bash deploy/scripts/rsync-to-vps.sh root@202.182.102.34 2222   # custom ssh port
 set -euo pipefail
 
 TARGET="${1:?usage: rsync-to-vps.sh user@host [ssh_port]}"
@@ -29,12 +29,15 @@ tar \
     --exclude='./apps/mobile/ios' \
     --exclude='./apps/mobile/android/app/build' \
     --exclude='./apps/mobile' \
-    --exclude='./apps/web' \
     --exclude='./*.apk' \
+    --exclude='./*.aab' \
+    --exclude='./*.keystore' \
+    --exclude='./*.jks' \
     --exclude='./*.log' \
     --exclude='./.env' \
     --exclude='./.env.bak' \
     --exclude='./deploy/.env.prod' \
+    --exclude='./deploy/backups' \
     --exclude='./token.txt' \
     --exclude='./assetid.txt' \
     --exclude='./*.dump' \

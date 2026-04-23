@@ -10,7 +10,7 @@
 # records for both subdomains to point at this host.
 
 {
-	email {$ACME_EMAIL:admin@jellybook.xyz}
+	email admin@jellybook.xyz
 	# HTTP/3 support for faster mobile uploads
 	servers {
 		protocols h1 h2 h3
@@ -30,6 +30,15 @@ api.jellybook.xyz {
 }
 
 app.jellybook.xyz {
+	encode zstd gzip
+	reverse_proxy web:3000
+	log {
+		output stdout
+		format console
+	}
+}
+
+gd.jellybook.xyz {
 	encode zstd gzip
 	reverse_proxy web:3000
 	log {

@@ -1,238 +1,193 @@
-# ComfyRemote — Production Deployment
+# ComfyRemote 生产部署说明
 
-End-to-end runbook for deploying the NestJS API + Postgres + Redis +
-MinIO + Caddy (auto-HTTPS) stack to a **single Ubuntu VPS**.
+这份文档描述当前项目的 VPS 部署方式。目标不是追求花哨的自动化，而是保证下面这条链路稳定、可重复、可回滚：
 
-Target topology:
+**本地验收 -> VPS 预检 -> 远端备份 -> 部署 -> 健康检查 -> 手机端更新验证**
 
-```
-                  ┌─────────────── VPS (202.182.102.34) ────────────────┐
-Phone ─────────►  │  Caddy :443 ─┬─► api   (Nest, :4000)                │
-                  │              │   ├─► postgres (:5432, internal)     │
-                  │              │   ├─► redis    (:6379, internal)     │
-                  │              │   └─► minio    (:9000, internal)     │
-                  │              └─► minio :9000 (S3 path-style)        │
-                  └──────────────────────────────────────────────────────┘
-```
+## 1. 当前生产拓扑
 
-- `api.jellybook.xyz` → Caddy → `api:4000`
-- `s3.jellybook.xyz`  → Caddy → `minio:9000` (path-style, Host preserved)
-- WireGuard VPN continues on its UDP port, untouched
+- API：NestJS
+- Web：Next.js
+- 数据库：PostgreSQL
+- 队列 / 缓存：Redis
+- 对象存储：MinIO
+- 反向代理：Caddy
+- 进程编排：Docker Compose
 
----
+生产 Compose 文件：
 
-## 0. One-time local prep
+- [docker-compose.prod.yml](./docker-compose.prod.yml)
 
-```bash
-# Make scripts executable (needed if Git on Windows stripped +x)
-chmod +x deploy/scripts/*.sh
-```
+核心脚本：
 
-Ensure locally available on your Windows dev box:
+- [scripts/deploy.sh](./scripts/deploy.sh)
+- [scripts/backup-stack.sh](./scripts/backup-stack.sh)
+- [scripts/backup-postgres.sh](./scripts/backup-postgres.sh)
+- [scripts/backup-minio.sh](./scripts/backup-minio.sh)
+- [scripts/deploy-vps-safe.ps1](./scripts/deploy-vps-safe.ps1)
+- [../scripts/vps-preflight.ps1](../scripts/vps-preflight.ps1)
+- [../scripts/verify-release.ps1](../scripts/verify-release.ps1)
 
-- **Git Bash** (for running the `.sh` scripts) — ships with Git for Windows
-- **OpenSSH client** — built into Windows 10+
-- **Docker Desktop running** (for local `pg_dump` / `mc` during migration)
-- **jq + curl** — in Git Bash (`pacman -S jq` if missing, or use WSL)
+## 2. 一次性准备
 
----
+### 2.1 VPS
 
-## 1. Push code to the VPS
+- Ubuntu VPS
+- 已安装 Docker Engine 与 Docker Compose Plugin
+- 已创建部署目录，例如 `/opt/comfyremote`
+- 已开放部署所需端口
+- DNS 已正确指向当前 VPS
 
-```bash
-bash deploy/scripts/rsync-to-vps.sh root@202.182.102.34
-# optional custom port:
-bash deploy/scripts/rsync-to-vps.sh root@202.182.102.34 2222
-```
-
-Uploads repo (sans `node_modules` / `apps/mobile` / `apps/web` / APK / logs)
-to `/opt/comfyremote` on the VPS via `tar | ssh`.
-
----
-
-## 2. Bootstrap the VPS (once)
-
-SSH in and run:
+首次初始化可参考：
 
 ```bash
-ssh root@202.182.102.34
 bash /opt/comfyremote/deploy/scripts/bootstrap-vps.sh
 ```
 
-Installs Docker Engine + Compose plugin, adds firewall rules for
-22/80/443 (TCP) and 443 (UDP for HTTP/3). WireGuard rules untouched.
+### 2.2 生产环境变量
 
----
+在 VPS 仓库根目录准备：
 
-## 3. Create `deploy/.env.prod`
+```bash
+cp deploy/.env.prod.example deploy/.env.prod
+```
 
-On the VPS:
+然后填入真实生产值。不要把 `deploy/.env.prod` 提交到 Git。
+
+至少确认这些字段正确：
+
+- PostgreSQL 用户名、密码、库名
+- JWT secrets
+- `PUBLIC_API_BASE_URL`
+- MinIO / S3 配置
+- ComfyUI 地址
+- LLM 配置
+- CORS / 域名 / 证书相关配置
+
+## 3. 本地发版前固定动作
+
+### 3.1 统一验收
+
+```powershell
+pnpm run verify:release
+```
+
+### 3.2 VPS 预检
+
+```powershell
+pnpm run preflight:vps -- -Target root@your-vps-host
+```
+
+如需携带 APK 一起检查：
+
+```powershell
+pnpm run preflight:vps -- -Target root@your-vps-host -ApkPath D:\path\ComfyRemote-release.apk
+```
+
+## 4. 远端备份
+
+在 VPS 上执行：
 
 ```bash
 cd /opt/comfyremote
-cp deploy/.env.prod.example deploy/.env.prod
-
-# Generate strong secrets
-JWT_A=$(openssl rand -hex 32)
-JWT_R=$(openssl rand -hex 32)
-PG_PW=$(openssl rand -hex 24)
-S3_SK=$(openssl rand -hex 32)
-
-sed -i \
-  -e "s|__change_me_long_random__|${PG_PW}|" \
-  -e "s|__openssl_rand_hex_32__|${JWT_A}|" \
-  deploy/.env.prod
-
-# the other two placeholders still read __openssl_rand_hex_32__ — fill manually:
-sed -i -e "0,/__openssl_rand_hex_32__/s||${JWT_R}|" deploy/.env.prod
-sed -i -e "0,/__openssl_rand_hex_32__/s||${S3_SK}|" deploy/.env.prod
-
-# Edit the rest (ACME_EMAIL, COMFYUI_BASE_URL / WS_URL, CORS_ORIGIN)
-nano deploy/.env.prod
+bash deploy/scripts/backup-stack.sh
 ```
 
-Must-fill fields:
+默认输出目录：
 
-| Key | Value |
-|---|---|
-| `ACME_EMAIL` | your real email (for Let's Encrypt expiry notifications) |
-| `COMFYUI_BASE_URL` | e.g. `http://1.2.3.4:8188` or `http://100.x.y.z:8188` (Tailscale) |
-| `COMFYUI_WS_URL` | same host, `ws://…/ws` |
-| `CORS_ORIGIN` | web app origin if deployed; any placeholder for mobile-only |
+- `deploy/backups/postgres/`
+- `deploy/backups/minio/`
+- `deploy/backups/manifests/`
 
-> **Never commit `deploy/.env.prod`.** Already excluded by `.gitignore` + `.dockerignore`.
+`backup-stack.sh` 会写入 manifest，记录：
 
----
+- 时间戳
+- 当前版本号
+- 当前 Git 提交信息（若可用）
+- PostgreSQL 备份文件路径
+- MinIO 备份目录
+- 当前 Compose 镜像与状态
 
-## 4. Bring the stack up
+## 5. 正式部署
+
+### 5.1 推荐：从本地走统一脚本
+
+```powershell
+pnpm run deploy:vps:safe -- -Target root@your-vps-host
+```
+
+它会自动执行：
+
+1. 本地统一验收
+2. VPS 预检
+3. 同步仓库到 VPS
+4. 远端备份
+5. 远端部署
+6. API 健康检查
+
+### 5.2 仅在 VPS 上执行部署
+
+如果代码已经同步到 VPS，可直接在服务器运行：
 
 ```bash
-bash /opt/comfyremote/deploy/scripts/deploy.sh
+cd /opt/comfyremote
+bash deploy/scripts/deploy.sh
 ```
 
-First run pulls images + builds the API image (~3-5 min on a 2-core VPS).
-Caddy starts immediately but Let's Encrypt will **fail** until DNS
-points at the VPS (step 5). This is expected — Caddy retries
-automatically.
+`deploy.sh` 会：
 
-Inspect:
+- `docker compose up -d --build --remove-orphans`
+- 等待容器稳定
+- 轮询 API 健康检查
+- 输出 Compose 状态
+
+## 6. 部署后验收
+
+至少检查：
 
 ```bash
-docker compose -f deploy/docker-compose.prod.yml ps
-docker compose -f deploy/docker-compose.prod.yml logs -f api
+curl -fsS https://api.jellybook.xyz/api/v1/health
 ```
 
----
+并确认：
 
-## 5. Switch DNS (from LOCAL)
+- Web 管理后台可登录
+- 公开 release 页面可访问
+- 手机端可检查更新
+- APK 下载链接有效
+- 关键 AI 功能仍可正常返回，或在 LLM 不可用时正常降级
+
+## 7. 常见日常操作
+
+### 查看状态
 
 ```bash
-export CF_TOKEN='REDACTED_CF_TOKEN'
-export VPS_IP='202.182.102.34'
-bash deploy/scripts/dns-switch.sh
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod ps
 ```
 
-Creates/updates A-records:
-
-- `api.jellybook.xyz` → `202.182.102.34`  (grey cloud / DNS only)
-- `s3.jellybook.xyz`  → `202.182.102.34`  (grey cloud / DNS only)
-
-TTL = 120s, so propagation is under 2 minutes. Verify:
+### 查看日志
 
 ```bash
-dig +short api.jellybook.xyz
-curl -sI https://api.jellybook.xyz/api/v1      # expect HTTP/2 404 (no root route)
-curl -sI https://s3.jellybook.xyz/             # expect 403 AccessDenied XML
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod logs --tail=100 api web caddy
 ```
 
-> Want orange cloud (Cloudflare proxy on) later? Re-run with
-> `PROXIED=true`. Be aware: Cloudflare free tier caps HTTP request
-> bodies at **100MB**, so upload size is still fine at our 50MB limit.
-
----
-
-## 6. Migrate data (from LOCAL)
-
-Ensure local Docker Desktop is running with the existing
-`comfyremote_postgres` and `comfyremote_minio` containers up.
+### 重新部署
 
 ```bash
-bash deploy/scripts/migrate-from-local.sh root@202.182.102.34
+cd /opt/comfyremote
+bash deploy/scripts/backup-stack.sh
+bash deploy/scripts/deploy.sh
 ```
 
-What it does:
-1. `pg_dump` from local `comfyremote_postgres` (custom format).
-2. `scp` dump to VPS, `pg_restore --clean --if-exists` into VPS postgres.
-3. `mc mirror` local MinIO bucket → VPS MinIO (via `s3.jellybook.xyz`).
+## 8. 回滚
 
-Credentials for the VPS MinIO are read automatically from
-`/opt/comfyremote/deploy/.env.prod` over SSH.
+回滚说明单独放在：
 
----
+[ROLLBACK_RUNBOOK.md](./ROLLBACK_RUNBOOK.md)
 
-## 7. Verify from the phone
+## 9. 注意事项
 
-Open the ComfyRemote APK. The baked-in URL `https://api.jellybook.xyz/api/v1`
-now resolves to the VPS. Login with `demo@example.com` / `demopass123`
-(or your admin account) — should succeed immediately. Try uploading
-an image to confirm the full S3 flow.
-
----
-
-## Day-2 operations
-
-### Update code
-```bash
-# Local
-bash deploy/scripts/rsync-to-vps.sh root@202.182.102.54
-# VPS
-bash /opt/comfyremote/deploy/scripts/deploy.sh
-```
-`--build` in `deploy.sh` rebuilds the image layer-by-layer; unchanged
-layers are cached.
-
-### Tail logs
-```bash
-docker compose -f /opt/comfyremote/deploy/docker-compose.prod.yml logs -f --tail=100 api
-```
-
-### Stop / start
-```bash
-docker compose -f /opt/comfyremote/deploy/docker-compose.prod.yml stop
-docker compose -f /opt/comfyremote/deploy/docker-compose.prod.yml start
-```
-
-### Backup
-```bash
-# Postgres
-docker exec comfyremote_postgres pg_dump -U comfyremote -Fc comfyremote \
-  > ~/backups/pg-$(date +%F).dump
-
-# MinIO bucket (incremental)
-docker run --rm --network host minio/mc:latest sh -c "
-  mc alias set vps http://localhost:9000 \$S3_ACCESS_KEY \$S3_SECRET_KEY
-  mc mirror --overwrite vps/comfyremote ~/backups/minio/
-"
-```
-
-### Rollback DNS (emergency)
-Re-run `dns-switch.sh` with a different `VPS_IP=` pointing at your
-local cloudflared tunnel endpoint, or manually change the A records
-in the Cloudflare dashboard.
-
----
-
-## File map
-
-| Path | Purpose |
-|---|---|
-| `deploy/Dockerfile` | Multi-stage build for the API image |
-| `deploy/.dockerignore` | Trim build context |
-| `deploy/docker-compose.prod.yml` | Full prod stack |
-| `deploy/Caddyfile` | Reverse-proxy + ACME |
-| `deploy/.env.prod.example` | Template for `deploy/.env.prod` |
-| `deploy/scripts/rsync-to-vps.sh` | LOCAL → VPS code push |
-| `deploy/scripts/bootstrap-vps.sh` | Install Docker on VPS (once) |
-| `deploy/scripts/deploy.sh` | Build + up on VPS |
-| `deploy/scripts/dns-switch.sh` | Flip Cloudflare A records |
-| `deploy/scripts/migrate-from-local.sh` | pg_dump + mc mirror → VPS |
+- 不要把生产密码、token、VPN 配置、keystore、压缩包备份提交进仓库
+- 不要跳过备份直接部署涉及数据库风险的变更
+- 不要用旧的 `deploy-v3.x.sh` 作为主部署入口；这些脚本只保留做历史参考
+- LLM 故障不得阻断登录、上传工作流、生图、查看任务和更新检查主链路

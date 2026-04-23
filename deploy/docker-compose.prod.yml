@@ -96,6 +96,7 @@ services:
       API_GLOBAL_PREFIX: api/v1
       CORS_ORIGIN: ${CORS_ORIGIN}
       LOG_LEVEL: info
+      PUBLIC_API_BASE_URL: https://api.jellybook.xyz/api/v1
 
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
       REDIS_URL: redis://redis:6379/0
@@ -123,12 +124,24 @@ services:
       COMFYUI_BASE_URL: ${COMFYUI_BASE_URL}
       COMFYUI_WS_URL: ${COMFYUI_WS_URL}
       COMFYUI_TIMEOUT_MS: "300000"
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-SILICONFLOW}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn/v1}
+      SILICONFLOW_MODEL: ${SILICONFLOW_MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-8000}
+
+      JOB_MAX_EXECUTION_MS: "600000"
 
       MAX_UPLOAD_SIZE_MB: "50"
 
       RATE_LIMIT_LOGIN_PER_MIN: "5"
       RATE_LIMIT_SUBMIT_PER_MIN: "30"
       RATE_LIMIT_UPLOAD_PER_MIN: "60"
+      RATE_LIMIT_PUBLIC_RELEASE_PER_MIN: "120"
     networks: [backend]
 
   web:

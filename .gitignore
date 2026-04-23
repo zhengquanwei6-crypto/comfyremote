@@ -11,6 +11,7 @@ out/
 
 # Env
 .env
+.env.bak
 .env.local
 .env.*.local
 .env.prod
@@ -28,6 +29,48 @@ apps/api/prisma/migrations/dev.db*
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
+
+# Local artifacts, release outputs, and sensitive one-off files
+*.apk
+*.aab
+*.keystore
+*.jks
+*.tar
+*.tar.gz
+*.zip
+*.dump
+*.sql
+token.txt
+assetid.txt
+login.json
+ticket.json
+complete.json
+put-response.txt
+test-upload.*
+profiles.yaml.bak-*
+*-qr.png
+
+# Local network/VPN/client config exports
+*.conf
+clash*.yaml
+*clash*.yaml
+mihomo*.yaml
+*mihomo*.yaml
+*vless*.yaml
+*reality*.yaml
+vless-*-uri.txt
+vpn-stability-sample.txt
+
+# Temporary production data dumps and patch tarballs
+tmp-*.tgz
+tmp-*.tar.gz
+tmp-*.zip
+_vps-patch/
+
+# Python cache (cloudstudio-controller)
+__pycache__/
+*.pyc
+*.pyo
 
 # IDE
 .vscode/*
@@ -49,3 +92,10 @@ test-results/
 .cache/
 .turbo/
 .eslintcache
+
+# Codex/local remote state
+.codex-remote/
+
+# Deployment backups and local scratch space
+deploy/backups/
+_vps-patch/
