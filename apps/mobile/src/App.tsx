@@ -6,24 +6,42 @@ import {
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import * as React from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { AnimatedTabBar } from './components/AnimatedTabBar';
+import { ForceUpdateModal } from './components/ForceUpdateModal';
+import { SplashScreen } from './components/SplashScreen';
 import { Toaster } from './components/Toaster';
 import { useAuthStore } from './lib/stores/auth-store';
+import type {
+  AuthStackParamList,
+  RootStackParamList,
+  RootTabParamList,
+} from './navigation';
+import { AccountCenterScreen } from './screens/AccountCenterScreen';
+import { AdminScreen } from './screens/AdminScreen';
+import { AiCenterScreen } from './screens/AiCenterScreen';
+import { BillingScreen } from './screens/BillingScreen';
+import { CanvasComposerScreen } from './screens/CanvasComposerScreen';
+import { CustomNodesScreen } from './screens/CustomNodesScreen';
+import { InviteFriendsScreen } from './screens/InviteFriendsScreen';
 import { JobDetailScreen } from './screens/JobDetailScreen';
 import { JobListScreen } from './screens/JobListScreen';
 import { LoginScreen } from './screens/LoginScreen';
+import { MessageCenterScreen } from './screens/MessageCenterScreen';
+import { OutputGalleryScreen } from './screens/OutputGalleryScreen';
+import { RegisterScreen } from './screens/RegisterScreen';
+import { ResourceCenterScreen } from './screens/ResourceCenterScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { TeamCenterScreen } from './screens/TeamCenterScreen';
 import { UploadWorkflowScreen } from './screens/UploadWorkflowScreen';
 import { WorkflowDetailScreen } from './screens/WorkflowDetailScreen';
 import { WorkflowListScreen } from './screens/WorkflowListScreen';
 import { colors } from './theme';
-import type { RootStackParamList, RootTabParamList } from './navigation';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -38,6 +56,7 @@ const queryClient = new QueryClient({
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<RootTabParamList>();
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 
 const navTheme: NavTheme = {
   ...DarkTheme,
@@ -55,90 +74,72 @@ const navTheme: NavTheme = {
 function Tabs() {
   return (
     <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-          marginTop: Platform.OS === 'android' ? 0 : -2,
-        },
-        tabBarStyle: {
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          height: Platform.OS === 'android' ? 60 : undefined,
-          paddingTop: 6,
-        },
-      }}
+      tabBar={(props) => <AnimatedTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
-      <Tab.Screen
-        name="Workflows"
-        component={WorkflowListScreen}
-        options={{
-          title: '工作流',
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons
-              name={focused ? 'apps' : 'apps-outline'}
-              size={size ?? 22}
-              color={color}
-            />
-          ),
-        }}
-      />
-      <Tab.Screen
-        name="Jobs"
-        component={JobListScreen}
-        options={{
-          title: '任务',
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons
-              name={focused ? 'list' : 'list-outline'}
-              size={size ?? 22}
-              color={color}
-            />
-          ),
-        }}
-      />
+      <Tab.Screen name="Workflows" component={WorkflowListScreen} />
+      <Tab.Screen name="Jobs" component={JobListScreen} />
+      <Tab.Screen name="Gallery" component={OutputGalleryScreen} />
+      <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
   );
 }
 
+function AuthShell() {
+  return (
+    <AuthStack.Navigator
+      screenOptions={{
+        headerShown: true,
+        headerStyle: styles.header,
+        headerTitleStyle: styles.headerTitle,
+        headerTintColor: colors.foreground,
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
+      <AuthStack.Screen
+        name="Login"
+        component={LoginScreen}
+        options={{ headerShown: false }}
+      />
+      <AuthStack.Screen
+        name="Register"
+        component={RegisterScreen}
+        options={{ title: '注册账号' }}
+      />
+    </AuthStack.Navigator>
+  );
+}
+
 function AppShell() {
-  // Observe auth state to swap between the login screen and the
-  // authenticated stack. Hydration runs once on app start; until it
-  // finishes we show a blank splash to avoid flashing the login form
-  // only to immediately navigate away.
   const accessToken = useAuthStore((s) => s.accessToken);
   const hydrating = useAuthStore((s) => s.hydrating);
   const hydrate = useAuthStore((s) => s.hydrate);
+  const [splashDone, setSplashDone] = React.useState(false);
 
   React.useEffect(() => {
     hydrate();
   }, [hydrate]);
 
-  if (hydrating) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: colors.background,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <ActivityIndicator color={colors.muted} />
-      </View>
-    );
+  if (hydrating || !splashDone) {
+    return <SplashScreen onFinish={() => setSplashDone(true)} />;
   }
 
   if (!accessToken) {
-    return <LoginScreen />;
+    return <AuthShell />;
   }
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: true }}>
+    <Stack.Navigator
+      screenOptions={{
+        headerShown: true,
+        headerStyle: styles.header,
+        headerTitleStyle: styles.headerTitle,
+        headerTintColor: colors.foreground,
+        headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.background },
+      }}
+    >
       <Stack.Screen
         name="Tabs"
         component={Tabs}
@@ -147,7 +148,7 @@ function AppShell() {
       <Stack.Screen
         name="WorkflowDetail"
         component={WorkflowDetailScreen}
-        options={{ title: '提交任务' }}
+        options={{ title: '工作流详情' }}
       />
       <Stack.Screen
         name="JobDetail"
@@ -157,12 +158,57 @@ function AppShell() {
       <Stack.Screen
         name="UploadWorkflow"
         component={UploadWorkflowScreen}
-        options={{ title: '上传工作流' }}
+        options={{ title: '导入工作流' }}
       />
       <Stack.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{ title: '设置' }}
+        name="CanvasComposer"
+        component={CanvasComposerScreen}
+        options={{ title: '创建画布工作流' }}
+      />
+      <Stack.Screen
+        name="CustomNodes"
+        component={CustomNodesScreen}
+        options={{ title: '自定义节点申请' }}
+      />
+      <Stack.Screen
+        name="Admin"
+        component={AdminScreen}
+        options={{ title: '管理后台' }}
+      />
+      <Stack.Screen
+        name="AccountCenter"
+        component={AccountCenterScreen}
+        options={{ title: '账户中心' }}
+      />
+      <Stack.Screen
+        name="ResourceCenter"
+        component={ResourceCenterScreen}
+        options={{ title: '资源中心' }}
+      />
+      <Stack.Screen
+        name="TeamCenter"
+        component={TeamCenterScreen}
+        options={{ title: '成员与权限' }}
+      />
+      <Stack.Screen
+        name="MessageCenter"
+        component={MessageCenterScreen}
+        options={{ title: '消息中心' }}
+      />
+      <Stack.Screen
+        name="Billing"
+        component={BillingScreen}
+        options={{ title: '套餐状态' }}
+      />
+      <Stack.Screen
+        name="AiCenter"
+        component={AiCenterScreen}
+        options={{ title: 'AI 能力中心' }}
+      />
+      <Stack.Screen
+        name="InviteFriends"
+        component={InviteFriendsScreen}
+        options={{ title: '邀请好友' }}
       />
     </Stack.Navigator>
   );
@@ -174,6 +220,7 @@ export default function App() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <NavigationContainer theme={navTheme}>
+            <ForceUpdateModal />
             <AppShell />
             <StatusBar style="light" />
             <Toaster />
@@ -183,3 +230,14 @@ export default function App() {
     </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  header: {
+    backgroundColor: colors.background,
+  },
+  headerTitle: {
+    color: colors.foreground,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+});

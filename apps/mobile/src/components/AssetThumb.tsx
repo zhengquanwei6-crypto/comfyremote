@@ -6,6 +6,7 @@ import {
   Image,
   Pressable,
   StyleSheet,
+  Text,
   View,
   type StyleProp,
   type ViewStyle,
@@ -45,8 +46,16 @@ export function AssetThumb({ assetId, onPress, size, style }: AssetThumbProps) {
     >
       {q.isPending ? (
         <ActivityIndicator size="small" color={colors.muted} />
-      ) : q.isError || !q.data?.downloadUrl ? (
-        <View style={styles.missing} />
+      ) : q.isError ? (
+        <View style={styles.missing}>
+          <Text style={styles.missingText}>加载失败</Text>
+        </View>
+      ) : !q.data?.downloadUrl ? (
+        <View style={styles.missing}>
+          <Text style={styles.missingText}>
+            {q.data?.isDeleted ? '已删除' : '无预览'}
+          </Text>
+        </View>
       ) : (
         <Image
           source={{ uri: q.data.downloadUrl }}
@@ -73,5 +82,12 @@ const styles = StyleSheet.create({
   missing: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: colors.cardAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  missingText: {
+    color: colors.mutedStrong,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

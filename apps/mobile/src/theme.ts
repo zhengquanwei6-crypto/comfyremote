@@ -5,23 +5,23 @@
  * React Native.
  */
 export const colors = {
-  background: '#0b0b0e',
-  card: '#14141a',
-  cardAlt: '#1c1c24',
-  border: '#26262f',
-  borderStrong: '#3a3a45',
-  foreground: '#f5f5f7',
-  muted: '#a1a1aa',
-  mutedStrong: '#d4d4d8',
-  primary: '#6366f1',
+  background: '#07111f',
+  card: '#0e1a2d',
+  cardAlt: '#13233b',
+  border: '#1f3352',
+  borderStrong: '#33527d',
+  foreground: '#f8fbff',
+  muted: '#91a4c2',
+  mutedStrong: '#d6e4ff',
+  primary: '#5b7cff',
   primaryForeground: '#ffffff',
-  destructive: '#ef4444',
+  destructive: '#ff5d67',
   destructiveBg: 'rgba(239, 68, 68, 0.12)',
-  success: '#10b981',
+  success: '#18c37e',
   successBg: 'rgba(16, 185, 129, 0.12)',
-  warning: '#f59e0b',
+  warning: '#ffb648',
   warningBg: 'rgba(245, 158, 11, 0.12)',
-  overlay: 'rgba(0, 0, 0, 0.85)',
+  overlay: 'rgba(3, 8, 17, 0.9)',
 } as const;
 
 export const spacing = {

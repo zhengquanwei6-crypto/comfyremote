@@ -1,9 +1,5 @@
 import type { Asset } from '@comfyremote/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-// SDK 54 ships a new File/Directory-object API as the default export.
-// We still use the legacy entrypoint here because it exposes the simple
-// `cacheDirectory` string + `downloadAsync` helpers we need for a
-// one-shot "download to cache then share / save" flow.
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
@@ -47,13 +43,6 @@ interface OutputViewerProps {
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
-/**
- * Full-screen swipeable image viewer used for both input previews and
- * output galleries. Built on a horizontal FlatList with `pagingEnabled`
- * so each asset occupies one "page"; swipe left/right pages between
- * them. Tapping the Download button saves the current image to the
- * device's media library (creates a ComfyRemote album on first use).
- */
 export function OutputViewer({
   open,
   onClose,
@@ -64,13 +53,14 @@ export function OutputViewer({
   const listRef = React.useRef<FlatList<string>>(null);
   const [index, setIndex] = React.useState(initialIndex);
   const [saving, setSaving] = React.useState(false);
+  const [savingAll, setSavingAll] = React.useState(false);
+  const [sharing, setSharing] = React.useState(false);
+  const [saveAllProgress, setSaveAllProgress] = React.useState('');
   const queryClient = useQueryClient();
 
-  // Scroll to the requested page whenever the modal reopens.
   React.useEffect(() => {
     if (!open) return;
     setIndex(initialIndex);
-    // Give FlatList a tick to mount before scrolling.
     const t = setTimeout(() => {
       listRef.current?.scrollToIndex({
         index: initialIndex,
@@ -95,22 +85,12 @@ export function OutputViewer({
         queryKey: ['asset', currentAssetId],
         queryFn: () => apiFetch<Asset>(`/assets/${currentAssetId}`),
       });
-      if (!asset.downloadUrl) throw new Error('No download URL available');
+      if (asset.isDeleted) throw new Error('这张图片已经被删除。');
+      if (!asset.downloadUrl) throw new Error('当前图片没有可用下载地址。');
 
-      // 1) Always download to the app cache first — both branches below
-      //    need a local file on disk.
-      const localPath = `${FileSystem.cacheDirectory}${
-        suggestFilename(asset)
-      }`;
+      const localPath = `${FileSystem.cacheDirectory}${suggestFilename(asset)}`;
       const dl = await FileSystem.downloadAsync(asset.downloadUrl, localPath);
 
-      // 2) Try MediaLibrary first (silent, one-tap save to the system
-      //    photo album). This is the nicest UX but in Expo Go SDK 54 on
-      //    Android 14 `requestPermissionsAsync` sometimes rejects
-      //    unconditionally because of a manifest/granular-media-perm
-      //    mismatch. On any failure we fall back to the OS share sheet,
-      //    which needs no runtime permission and lets the user pick
-      //    "Save to Photos", "Files", or any other target app.
       const savedToAlbum = await tryMediaLibrarySave(dl.uri);
       if (savedToAlbum) {
         toast.success('已保存到相册');
@@ -126,8 +106,6 @@ export function OutputViewer({
         dialogTitle: '保存或分享图片',
         UTI: asset.mimeType === 'image/png' ? 'public.png' : 'public.jpeg',
       });
-      // We can't know which app the user picked; assume success and
-      // silently close. No toast — share sheet closing is the feedback.
     } catch (err) {
       toast.error('下载失败', (err as Error).message);
     } finally {
@@ -135,11 +113,30 @@ export function OutputViewer({
     }
   }
 
-  /**
-   * Attempt a silent "save to system photo album" via expo-media-library.
-   * Returns true on success, false if any step fails — callers should
-   * fall back to the share sheet instead of surfacing an error.
-   */
+  async function shareCurrent() {
+    if (!currentAssetId) return;
+    setSharing(true);
+    try {
+      const asset = await queryClient.fetchQuery<Asset>({
+        queryKey: ['asset', currentAssetId],
+        queryFn: () => apiFetch<Asset>(`/assets/${currentAssetId}`),
+      });
+      if (asset.isDeleted) throw new Error('这张图片已经被删除。');
+      const localUri = await downloadAssetToCache(asset);
+      const shareAvailable = await Sharing.isAvailableAsync();
+      if (!shareAvailable) throw new Error('系统分享不可用');
+      await Sharing.shareAsync(localUri, {
+        mimeType: asset.mimeType,
+        dialogTitle: '分享生成图片',
+        UTI: asset.mimeType === 'image/png' ? 'public.png' : 'public.jpeg',
+      });
+    } catch (err) {
+      toast.error('分享失败', (err as Error).message);
+    } finally {
+      setSharing(false);
+    }
+  }
+
   async function tryMediaLibrarySave(localUri: string): Promise<boolean> {
     try {
       const perm = await MediaLibrary.requestPermissionsAsync(true);
@@ -153,11 +150,63 @@ export function OutputViewer({
           await MediaLibrary.createAlbumAsync('ComfyRemote', saved, false);
         }
       } catch {
-        // Album placement is cosmetic; the asset is already saved.
+        // 相册归类失败时，文件本身已经保存成功。
       }
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async function downloadAll() {
+    if (assetIds.length === 0) return;
+    setSavingAll(true);
+    let saved = 0;
+    let failed = 0;
+    try {
+      for (let i = 0; i < assetIds.length; i++) {
+        setSaveAllProgress(`${i + 1}/${assetIds.length}`);
+        try {
+          const asset = await queryClient.fetchQuery<Asset>({
+            queryKey: ['asset', assetIds[i]],
+            queryFn: () => apiFetch<Asset>(`/assets/${assetIds[i]}`),
+          });
+          if (asset.isDeleted || !asset.downloadUrl) {
+            failed++;
+            continue;
+          }
+          const localPath = `${FileSystem.cacheDirectory}${suggestFilename(asset)}`;
+          const dl = await FileSystem.downloadAsync(asset.downloadUrl, localPath);
+          const ok = await tryMediaLibrarySave(dl.uri);
+          if (ok) {
+            saved++;
+          } else {
+            try {
+              const perm = await MediaLibrary.requestPermissionsAsync(true);
+              if (perm.granted) {
+                await MediaLibrary.createAssetAsync(dl.uri);
+                saved++;
+              } else {
+                failed++;
+              }
+            } catch {
+              failed++;
+            }
+          }
+        } catch {
+          failed++;
+        }
+      }
+      if (saved > 0) {
+        haptics.success();
+        toast.success(`已保存 ${saved} 张图片${failed > 0 ? `，${failed} 张失败` : ''}`);
+      } else {
+        haptics.error();
+        toast.error('批量保存失败');
+      }
+    } finally {
+      setSavingAll(false);
+      setSaveAllProgress('');
     }
   }
 
@@ -197,7 +246,7 @@ export function OutputViewer({
             { top: insets.top + spacing.sm, right: spacing.lg },
           ]}
         >
-          <Text style={styles.closeIcon}>✕</Text>
+          <Text style={styles.closeIcon}>×</Text>
         </Pressable>
 
         <View
@@ -214,12 +263,30 @@ export function OutputViewer({
               </Text>
             </View>
           )}
-          <Button
-            title={saving ? '保存中…' : '下载到相册'}
-            onPress={downloadCurrent}
-            loading={saving}
-            disabled={!currentAssetId || saving}
-          />
+          <View style={styles.footerButtons}>
+            <Button
+              title={saving ? '保存中…' : '下载到相册'}
+              onPress={downloadCurrent}
+              loading={saving}
+              disabled={!currentAssetId || saving || savingAll || sharing}
+            />
+            <Button
+              title={sharing ? '分享中…' : '分享'}
+              variant="secondary"
+              onPress={shareCurrent}
+              loading={sharing}
+              disabled={!currentAssetId || saving || savingAll || sharing}
+            />
+            {assetIds.length > 1 && (
+              <Button
+                title={savingAll ? `批量保存 ${saveAllProgress}` : `全部保存 (${assetIds.length})`}
+                variant="secondary"
+                onPress={downloadAll}
+                loading={savingAll}
+                disabled={saving || savingAll || sharing}
+              />
+            )}
+          </View>
         </View>
       </View>
     </Modal>
@@ -238,27 +305,15 @@ function ViewerPage({
     queryFn: () => apiFetch<Asset>(`/assets/${assetId}`),
   });
 
-  // Per-page zoom + pan state. We track both committed values (scale,
-  // translateX/Y) and ephemeral gesture deltas (savedScale, etc.) so
-  // multiple consecutive gestures compose naturally.
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
-  const focalX = useSharedValue(0);
-  const focalY = useSharedValue(0);
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
   const savedTx = useSharedValue(0);
   const savedTy = useSharedValue(0);
-  // Dismiss: vertical translation applied to the whole page while the
-  // user drags down. Once past threshold on release we call onSwipeDismiss.
   const dismissY = useSharedValue(0);
 
-  // Pinch: scale around the focal point.
   const pinch = Gesture.Pinch()
-    .onStart((e) => {
-      focalX.value = e.focalX - SCREEN_W / 2;
-      focalY.value = e.focalY;
-    })
     .onUpdate((e) => {
       const next = Math.max(1, Math.min(savedScale.value * e.scale, 5));
       scale.value = next;
@@ -276,7 +331,6 @@ function ViewerPage({
       }
     });
 
-  // Double-tap: toggle 1x <-> 2.5x with a spring.
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
     .onEnd((e) => {
@@ -290,7 +344,6 @@ function ViewerPage({
       } else {
         const target = 2.5;
         scale.value = withSpring(target, { damping: 16, stiffness: 180 });
-        // Translate so the tap point stays under the finger as we zoom.
         const dx = (SCREEN_W / 2 - e.x) * (target - 1);
         tx.value = withSpring(dx, { damping: 16, stiffness: 180 });
         savedScale.value = target;
@@ -299,9 +352,6 @@ function ViewerPage({
       runOnJS(haptics.selection)();
     });
 
-  // Pan: when zoomed in (>1.05x), drag the image. When at 1x, drag
-  // vertically to dismiss — horizontal drags are left to the FlatList
-  // for paging, so we gate pan direction on scale.
   const pan = Gesture.Pan()
     .minDistance(5)
     .onUpdate((e) => {
@@ -309,7 +359,6 @@ function ViewerPage({
         tx.value = savedTx.value + e.translationX;
         ty.value = savedTy.value + e.translationY;
       } else if (e.translationY > 0) {
-        // Only downward swipes when not zoomed.
         dismissY.value = e.translationY;
       }
     })
@@ -317,17 +366,14 @@ function ViewerPage({
       if (scale.value > 1.05) {
         savedTx.value = tx.value;
         savedTy.value = ty.value;
+      } else if (e.translationY > 120 || e.velocityY > 900) {
+        dismissY.value = withTiming(SCREEN_W, { duration: 200 });
+        runOnJS(onSwipeDismiss)();
       } else {
-        if (e.translationY > 120 || e.velocityY > 900) {
-          dismissY.value = withTiming(SCREEN_W, { duration: 200 });
-          runOnJS(onSwipeDismiss)();
-        } else {
-          dismissY.value = withSpring(0, { damping: 20, stiffness: 220 });
-        }
+        dismissY.value = withSpring(0, { damping: 20, stiffness: 220 });
       }
     });
 
-  // Combine gestures: pinch runs alongside pan, double-tap is exclusive.
   const composed = Gesture.Exclusive(
     doubleTap,
     Gesture.Simultaneous(pinch, pan),
@@ -339,15 +385,23 @@ function ViewerPage({
       { translateY: ty.value + dismissY.value },
       { scale: scale.value },
     ],
-    // Fade the image as we drag down — pairs with the backdrop fade
-    // driven at the parent level.
     opacity: Math.max(0, 1 - Math.abs(dismissY.value) / 400),
   }));
 
   return (
     <View style={styles.page}>
-      {q.isPending || !q.data?.downloadUrl ? (
+      {q.isPending ? (
         <ActivityIndicator color={colors.muted} />
+      ) : q.isError ? (
+        <View style={styles.stateCard}>
+          <Text style={styles.stateTitle}>加载失败</Text>
+          <Text style={styles.stateBody}>这张图片暂时无法预览，请稍后再试。</Text>
+        </View>
+      ) : q.data?.isDeleted || !q.data?.downloadUrl ? (
+        <View style={styles.stateCard}>
+          <Text style={styles.stateTitle}>图片已删除</Text>
+          <Text style={styles.stateBody}>这张图片已从图库中移除，不能再下载或分享。</Text>
+        </View>
       ) : (
         <GestureDetector gesture={composed}>
           <Animated.View style={[styles.image, imageStyle]}>
@@ -364,12 +418,19 @@ function ViewerPage({
 }
 
 function suggestFilename(asset: Asset): string {
-  // Asset has no client-visible filename field; derive one from the
-  // storage key (preserves extension) or fall back to id.mime-ext.
+  if (asset.filename) return asset.filename;
   const fromKey = asset.storageKey.split('/').pop();
   if (fromKey && /\.[a-z0-9]+$/i.test(fromKey)) return fromKey;
   const ext = asset.mimeType.split('/')[1]?.split(';')[0] || 'bin';
   return `${asset.id}.${ext}`;
+}
+
+async function downloadAssetToCache(asset: Asset): Promise<string> {
+  if (asset.isDeleted) throw new Error('这张图片已经被删除。');
+  if (!asset.downloadUrl) throw new Error('当前图片没有可用下载地址。');
+  const localPath = `${FileSystem.cacheDirectory}${suggestFilename(asset)}`;
+  const dl = await FileSystem.downloadAsync(asset.downloadUrl, localPath);
+  return dl.uri;
 }
 
 const styles = StyleSheet.create({
@@ -398,8 +459,8 @@ const styles = StyleSheet.create({
   },
   closeIcon: {
     color: colors.foreground,
-    fontSize: 18,
-    lineHeight: 18,
+    fontSize: 22,
+    lineHeight: 22,
   },
   footer: {
     position: 'absolute',
@@ -407,6 +468,29 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  footerButtons: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  stateCard: {
+    width: SCREEN_W - spacing.xl * 2,
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    gap: spacing.sm,
+    alignItems: 'center',
+  },
+  stateTitle: {
+    ...typography.h3,
+    color: colors.foreground,
+  },
+  stateBody: {
+    ...typography.body,
+    color: colors.muted,
+    textAlign: 'center',
   },
   counter: {
     paddingHorizontal: spacing.md,

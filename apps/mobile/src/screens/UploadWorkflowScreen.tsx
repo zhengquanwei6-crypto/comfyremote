@@ -1,13 +1,15 @@
-import type {
+﻿import type {
   AnalyzedParamCandidate,
   AnalyzeWorkflowResponse,
   CreateWorkflowTemplateDto,
   ParamBinding,
   ParamField,
+  ParamUiControl,
   WorkflowGraph,
   WorkflowTemplateDetail,
 } from '@comfyremote/shared';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
@@ -30,6 +32,7 @@ import { Button } from '../components/Button';
 import { Card, CardBody, CardHeader } from '../components/Card';
 import { TextField } from '../components/TextField';
 import { ApiError, apiFetch } from '../lib/api-client';
+import { buildAiFallbackCopy } from '../lib/ai-utils';
 import { haptics } from '../lib/haptics';
 import { toast } from '../lib/stores/toast-store';
 import { colors, radius, spacing, typography } from '../theme';
@@ -47,6 +50,7 @@ interface ReviewItem {
   include: boolean;
   label: string;
   key: string;
+  uiControl: ParamUiControl | undefined;
 }
 
 export function UploadWorkflowScreen({
@@ -66,6 +70,7 @@ export function UploadWorkflowScreen({
   // Phase 2 state — analysis result + per-row user overrides.
   const [graph, setGraph] = React.useState<WorkflowGraph | null>(null);
   const [items, setItems] = React.useState<ReviewItem[]>([]);
+  const [analysis, setAnalysis] = React.useState<AnalyzeWorkflowResponse | null>(null);
 
   const analyzeMutation = useMutation({
     mutationFn: async (parsed: WorkflowGraph) =>
@@ -75,12 +80,14 @@ export function UploadWorkflowScreen({
       }),
     onSuccess: (res, parsedGraph) => {
       setGraph(parsedGraph);
+      setAnalysis(res);
       setItems(
         res.params.map((c) => ({
           candidate: c,
           include: c.recommended,
           label: c.suggested.label,
           key: c.suggested.key,
+          uiControl: c.suggested.uiControl,
         })),
       );
       setPhase('review');
@@ -237,13 +244,12 @@ export function UploadWorkflowScreen({
       ...it.candidate.suggested,
       key: it.key.trim(),
       label: it.label.trim() || it.candidate.suggested.label,
+      uiControl: it.uiControl ?? it.candidate.suggested.uiControl,
     }));
 
-    const paramBindings: ParamBinding[] = included.map((it, i) => ({
-      paramKey: paramSchema[i].key,
-      nodeId: it.candidate.nodeId,
-      inputKey: it.candidate.inputKey,
-    }));
+    const paramBindings: ParamBinding[] = included.map((it, i) =>
+      rebindParamKey(it.candidate.binding, paramSchema[i].key),
+    );
 
     const dto: CreateWorkflowTemplateDto = {
       name: name.trim(),
@@ -268,7 +274,7 @@ export function UploadWorkflowScreen({
   function updateField(
     nodeId: string,
     inputKey: string,
-    patch: Partial<Pick<ReviewItem, 'label' | 'key'>>,
+    patch: Partial<Pick<ReviewItem, 'label' | 'key' | 'uiControl'>>,
   ) {
     setItems((prev) =>
       prev.map((it) =>
@@ -288,12 +294,61 @@ export function UploadWorkflowScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
+        <LinearGradient
+          colors={['rgba(91, 124, 255, 0.28)', 'rgba(14, 27, 48, 0.96)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.hero}
+        >
+          <Text style={styles.heroEyebrow}>智能工作流导入</Text>
+          <Text style={styles.heroTitle}>
+            {phase === 'input' ? '上传并解析 ComfyUI 工作流' : '确认要暴露给用户的参数'}
+          </Text>
+          <Text style={styles.heroDesc}>
+            {phase === 'input'
+              ? '导入 JSON 后，系统会自动分析节点、识别可编辑参数，并生成适合手机端的运行表单。'
+              : '这一页决定最终表单长什么样。保留必要参数，隐藏不该暴露给普通用户的复杂项。'}
+          </Text>
+          <View style={styles.stepRow}>
+            <StepPill label="1. 导入 JSON" active={phase === 'input'} done={phase === 'review'} />
+            <StepPill label="2. 智能分析" active={phase === 'review'} done={phase === 'review'} />
+            <StepPill label="3. 保存模板" active={phase === 'review'} done={false} />
+          </View>
+        </LinearGradient>
+
         {phase === 'input' ? (
           <Animated.View
             entering={FadeIn.duration(200)}
             exiting={FadeOut.duration(120)}
             style={styles.phase}
           >
+            <Card>
+              <CardBody>
+                <View style={styles.guideGrid}>
+                  <GuideInfo
+                    icon="document-text-outline"
+                    title="导出格式"
+                    body="请使用 ComfyUI 的 Save (API Format) 导出。"
+                  />
+                  <GuideInfo
+                    icon="flash-outline"
+                    title="自动识别"
+                    body="系统会提取可编辑节点、推荐必填项和控件类型。"
+                  />
+                  <GuideInfo
+                    icon="phone-portrait-outline"
+                    title="移动端表单"
+                    body="保存后会自动生成适合手机操作的参数表单。"
+                  />
+                </View>
+                <Button
+                  title="改用画布创建器"
+                  variant="secondary"
+                  onPress={() => navigation.replace('CanvasComposer')}
+                />
+              </CardBody>
+            </Card>
+
             <Card>
               <CardHeader title="工作流信息" />
               <CardBody>
@@ -428,11 +483,18 @@ export function UploadWorkflowScreen({
             style={styles.phase}
           >
             <View style={styles.reviewHeader}>
-              <Text style={styles.reviewTitle}>选择要暴露的参数</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.reviewTitle}>选择要暴露的参数</Text>
+                <Text style={styles.reviewHint}>
+                  这里会决定最终用户在手机端能看到哪些字段和控件。
+                </Text>
+              </View>
               <Text style={styles.reviewCount}>
                 已选 {includedCount} / {items.length}
               </Text>
             </View>
+
+            {analysis ? <AnalysisSummary analysis={analysis} /> : null}
 
             {items.map((it, idx) => (
               <ReviewRow
@@ -450,6 +512,11 @@ export function UploadWorkflowScreen({
                 onKeyChange={(v) =>
                   updateField(it.candidate.nodeId, it.candidate.inputKey, {
                     key: v,
+                  })
+                }
+                onUiControlChange={(v) =>
+                  updateField(it.candidate.nodeId, it.candidate.inputKey, {
+                    uiControl: v,
                   })
                 }
               />
@@ -493,6 +560,94 @@ interface ReviewRowProps {
   onToggle: (v: boolean) => void;
   onLabelChange: (v: string) => void;
   onKeyChange: (v: string) => void;
+  onUiControlChange: (v: ParamUiControl) => void;
+}
+
+function StepPill({
+  label,
+  active,
+  done,
+}: {
+  label: string;
+  active: boolean;
+  done: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.stepPill,
+        active && styles.stepPillActive,
+        done && !active && styles.stepPillDone,
+      ]}
+    >
+      <Text
+        style={[
+          styles.stepPillText,
+          active && styles.stepPillTextActive,
+          done && !active && styles.stepPillTextDone,
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function GuideInfo({
+  icon,
+  title,
+  body,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  title: string;
+  body: string;
+}) {
+  return (
+    <View style={styles.guideCard}>
+      <Ionicons name={icon} size={18} color={colors.primary} />
+      <Text style={styles.guideTitle}>{title}</Text>
+      <Text style={styles.guideBody}>{body}</Text>
+    </View>
+  );
+}
+
+function AnalysisSummary({ analysis }: { analysis: AnalyzeWorkflowResponse }) {
+  const required = analysis.nodes.filter((n) => n.requiredForRun).length;
+  const highRisk = analysis.nodes.filter((n) => n.riskLevel === 'high').length;
+  return (
+    <View style={styles.analysisCard}>
+      <View style={styles.analysisTop}>
+        <Text style={styles.analysisTitle}>
+          {analysis.analysisMode === 'AI_ENHANCED' ? 'AI 增强分析' : '基础分析'}
+        </Text>
+        <Text style={styles.analysisMeta}>
+          {analysis.nodes.length} 个节点 · {required} 个必开 · {highRisk} 个高风险
+        </Text>
+      </View>
+            {analysis.aiUnavailableReason ? (
+        <Text style={styles.analysisWarn}>
+          {buildAiFallbackCopy(analysis.aiUnavailableReason)}
+        </Text>
+      ) : null}
+      {analysis.warnings.slice(0, 3).map((warning) => (
+        <Text key={warning} style={styles.analysisWarn}>
+          {warning}
+        </Text>
+      ))}
+      <View style={styles.nodePreviewList}>
+        {analysis.nodes.slice(0, 6).map((node) => (
+          <View key={node.nodeId} style={styles.nodePreview}>
+            <Text style={styles.nodePreviewTitle} numberOfLines={1}>
+              {node.title ?? node.nodeType}
+            </Text>
+            <Text style={styles.nodePreviewDesc} numberOfLines={2}>
+              {node.description}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 function ReviewRow({
@@ -501,6 +656,7 @@ function ReviewRow({
   onToggle,
   onLabelChange,
   onKeyChange,
+  onUiControlChange,
 }: ReviewRowProps) {
   const { candidate } = item;
   const typeLabel = formatFieldType(candidate.suggested);
@@ -538,6 +694,13 @@ function ReviewRow({
           <View style={[styles.badge, styles.badgeRecommended]}>
             <Text style={[styles.badgeText, styles.badgeTextRecommended]}>
               推荐
+            </Text>
+          </View>
+        ) : null}
+        {candidate.suggested.analysisConfidence ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>
+              置信度 {candidate.suggested.analysisConfidence}
             </Text>
           </View>
         ) : null}
@@ -580,10 +743,71 @@ function ReviewRow({
               placeholderTextColor={colors.muted}
             />
           </View>
+          {item.candidate.suggested.runtimeOverrideControls?.length ? (
+            <View style={styles.editCellFull}>
+              <Text style={styles.editLabel}>默认输入方式</Text>
+              <View style={styles.controlChipRow}>
+                {item.candidate.suggested.runtimeOverrideControls.map((control) => {
+                  const active =
+                    (item.uiControl ?? item.candidate.suggested.uiControl) === control;
+                  return (
+                    <Pressable
+                      key={control}
+                      onPress={() => onUiControlChange(control)}
+                      style={[
+                        styles.controlChip,
+                        active && styles.controlChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.controlChipText,
+                          active && styles.controlChipTextActive,
+                        ]}
+                      >
+                        {formatUiControl(control)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
         </Animated.View>
       ) : null}
     </Animated.View>
   );
+}
+
+function rebindParamKey(binding: ParamBinding, paramKey: string): ParamBinding {
+  return { ...binding, paramKey };
+}
+
+function formatUiControl(control: ParamUiControl): string {
+  switch (control) {
+    case 'text':
+      return '单行';
+    case 'textarea':
+      return '多行';
+    case 'number':
+      return '数字';
+    case 'slider':
+      return '滑块';
+    case 'stepper':
+      return '步进';
+    case 'switch':
+      return '开关';
+    case 'segmented':
+      return '分段';
+    case 'select':
+      return '下拉';
+    case 'searchable_select':
+      return '可搜索';
+    case 'image_picker':
+      return '图片';
+    case 'lora_stack_editor':
+      return 'LoRA 栈';
+  }
 }
 
 /**
@@ -646,10 +870,15 @@ function formatFieldType(field: ParamField): string {
       return `枚举(${field.options?.length ?? 0})`;
     case 'asset':
       return field.assetKind === 'MASK' ? '蒙版' : '图片';
+    case 'lora_stack':
+      return `LoRA 栈(${field.maxItems ?? 0})`;
   }
 }
 
-function formatCurrent(v: string | number | boolean): string {
+function formatCurrent(v: unknown): string {
+  if (Array.isArray(v)) {
+    return v.length === 0 ? '空' : `数组(${v.length})`;
+  }
   if (typeof v === 'string') {
     return v.length > 40 ? `${v.slice(0, 40)}…` : v;
   }
@@ -666,8 +895,80 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
     gap: spacing.lg,
   },
+  hero: {
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  heroEyebrow: {
+    ...typography.small,
+    color: colors.primaryForeground,
+    fontWeight: '700',
+  },
+  heroTitle: {
+    ...typography.h2,
+    color: colors.foreground,
+  },
+  heroDesc: {
+    ...typography.small,
+    color: colors.mutedStrong,
+    lineHeight: 18,
+  },
+  stepRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  stepPill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  stepPillActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  stepPillDone: {
+    backgroundColor: 'rgba(24, 195, 126, 0.14)',
+    borderColor: colors.success,
+  },
+  stepPillText: {
+    ...typography.small,
+    color: colors.mutedStrong,
+    fontWeight: '700',
+  },
+  stepPillTextActive: {
+    color: colors.primaryForeground,
+  },
+  stepPillTextDone: {
+    color: colors.success,
+  },
   phase: {
     gap: spacing.lg,
+  },
+  guideGrid: {
+    gap: spacing.sm,
+  },
+  guideCard: {
+    borderRadius: radius.md,
+    backgroundColor: colors.cardAlt,
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  guideTitle: {
+    ...typography.body,
+    color: colors.foreground,
+    fontWeight: '700',
+  },
+  guideBody: {
+    ...typography.small,
+    color: colors.muted,
+    lineHeight: 18,
   },
   hint: {
     ...typography.small,
@@ -706,12 +1007,58 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
   },
   reviewTitle: {
     ...typography.h2,
     color: colors.foreground,
   },
+  reviewHint: {
+    ...typography.small,
+    color: colors.muted,
+    marginTop: 4,
+  },
   reviewCount: {
+    ...typography.small,
+    color: colors.muted,
+  },
+  analysisCard: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  analysisTop: {
+    gap: spacing.xs,
+  },
+  analysisTitle: {
+    ...typography.h3,
+    color: colors.foreground,
+  },
+  analysisMeta: {
+    ...typography.small,
+    color: colors.muted,
+  },
+  analysisWarn: {
+    ...typography.small,
+    color: colors.warning,
+  },
+  nodePreviewList: {
+    gap: spacing.xs,
+  },
+  nodePreview: {
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.cardAlt,
+  },
+  nodePreviewTitle: {
+    ...typography.small,
+    color: colors.foreground,
+    fontWeight: '700',
+  },
+  nodePreviewDesc: {
     ...typography.small,
     color: colors.muted,
   },
@@ -781,12 +1128,17 @@ const styles = StyleSheet.create({
   },
   editGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
   editCell: {
     flex: 1,
     gap: 4,
+  },
+  editCellFull: {
+    width: '100%',
+    gap: 6,
   },
   editLabel: {
     ...typography.small,
@@ -803,6 +1155,31 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: colors.cardAlt,
     minHeight: 36,
+  },
+  controlChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  controlChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.cardAlt,
+  },
+  controlChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(91, 124, 255, 0.16)',
+  },
+  controlChipText: {
+    ...typography.small,
+    color: colors.mutedStrong,
+    fontWeight: '700',
+  },
+  controlChipTextActive: {
+    color: colors.primary,
   },
   footerRow: {
     flexDirection: 'row',

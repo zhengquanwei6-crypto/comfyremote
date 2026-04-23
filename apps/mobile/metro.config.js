@@ -16,6 +16,10 @@ const workspaceRoot = path.resolve(projectRoot, '../..');
 
 const config = getDefaultConfig(projectRoot);
 
+// Ensure Metro always uses apps/mobile as the project root for entry-file
+// resolution — without this, export:embed may pick up the workspace root.
+config.projectRoot = projectRoot;
+
 // Watch the full workspace so symlinked packages (e.g. @comfyremote/shared)
 // trigger a rebundle when their source changes.
 config.watchFolders = [workspaceRoot];

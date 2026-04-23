@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   FadeOut,
   LinearTransition,
   runOnJS,
@@ -79,6 +80,21 @@ function ToastItem({
     VARIANT_HAPTIC[t.variant]?.();
   }, [t.variant]);
 
+  // Auto-dismiss progress bar
+  const progress = useSharedValue(1);
+  React.useEffect(() => {
+    if (t.durationMs > 0) {
+      progress.value = withTiming(0, {
+        duration: t.durationMs,
+        easing: Easing.linear,
+      });
+    }
+  }, [t.durationMs, progress]);
+
+  const progressStyle = useAnimatedStyle(() => ({
+    width: `${progress.value * 100}%`,
+  }));
+
   // Swipe-up-to-dismiss: track translateY + fade proportionally. A
   // release past 40px threshold (or > 400px/s velocity) commits.
   const translateY = useSharedValue(0);
@@ -137,6 +153,13 @@ function ToastItem({
               {t.description}
             </Text>
           ) : null}
+          <Animated.View
+            style={[
+              styles.progressBar,
+              { backgroundColor: VARIANT_BORDER[t.variant] },
+              progressStyle,
+            ]}
+          />
         </Pressable>
       </Animated.View>
     </GestureDetector>
@@ -172,5 +195,11 @@ const styles = StyleSheet.create({
     ...typography.small,
     marginTop: 2,
     opacity: 0.9,
+  },
+  progressBar: {
+    height: 2,
+    borderRadius: 1,
+    marginTop: spacing.xs,
+    opacity: 0.6,
   },
 });

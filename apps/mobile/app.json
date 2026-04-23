@@ -1,21 +1,24 @@
-{
+﻿{
   "expo": {
     "name": "ComfyRemote",
     "slug": "comfyremote-mobile",
-    "version": "0.1.0",
+    "version": "3.35.4",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "scheme": "comfyremote",
     "splash": {
-      "backgroundColor": "#0b0b0e",
+      "image": "./assets/splash-icon.png",
+      "backgroundColor": "#ffffff",
       "resizeMode": "contain"
     },
     "android": {
       "package": "com.comfyremote.mobile",
-      "versionCode": 1,
+      "versionCode": 354,
       "adaptiveIcon": {
-        "backgroundColor": "#0b0b0e"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
       },
       "permissions": [
         "READ_MEDIA_IMAGES",
@@ -33,7 +36,7 @@
         "expo-media-library",
         {
           "photosPermission": "ComfyRemote 需要写入相册来保存生成结果。",
-          "savePhotosPermission": "ComfyRemote 需要保存生成结果到你的相册。"
+          "savePhotosPermission": "ComfyRemote 需要将生成结果保存到你的相册。"
         }
       ]
     ]

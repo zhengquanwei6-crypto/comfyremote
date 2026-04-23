@@ -15,7 +15,7 @@ interface CardProps {
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
   /**
-   * Stagger offset in ms — pass the card's index in a list to get a
+   * Stagger offset in ms �� pass the card's index in a list to get a
    * gentle cascade effect (e.g. `delay={i * 60}`). Defaults to 0.
    */
   delay?: number;
@@ -73,7 +73,7 @@ export function CardBody({
 }
 
 /**
- * Two-column "label ↔ value" row used across detail screens.
+ * Two-column "label ? value" row used across detail screens.
  */
 export function Row({ label, value }: { label: string; value: string }) {
   return (

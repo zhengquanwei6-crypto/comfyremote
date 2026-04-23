@@ -6,48 +6,65 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { colors, spacing, typography } from '../theme';
 import { Button } from './Button';
 
 interface EmptyStateProps {
-  /** Large emoji or single-char glyph for quick visual anchor. */
   icon?: string;
   title: string;
   description?: string;
-  /** Optional primary CTA label + handler. */
   actionLabel?: string;
   onAction?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
-/**
- * Reusable empty-state placeholder shown when a list / page has no
- * content yet. Keeps tone friendly without stock illustrations — a
- * single oversized glyph + helper copy + optional CTA covers the common
- * patterns (no workflows, no jobs, offline, …).
- */
 export function EmptyState({
-  icon = '✨',
+  icon = 'i',
   title,
   description,
   actionLabel,
   onAction,
   style,
 }: EmptyStateProps) {
+  const bounce = useSharedValue(0);
+
+  React.useEffect(() => {
+    bounce.value = withDelay(
+      400,
+      withRepeat(
+        withSequence(
+          withTiming(-6, { duration: 400, easing: Easing.out(Easing.quad) }),
+          withSpring(0, { mass: 0.5, damping: 6, stiffness: 180 }),
+        ),
+        -1,
+        false,
+      ),
+    );
+  }, [bounce]);
+
+  const iconAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: bounce.value }],
+  }));
+
   return (
-    <Animated.View
-      entering={FadeIn.duration(300)}
-      style={[styles.root, style]}
-    >
-      <View style={styles.iconWrap}>
+    <Animated.View entering={FadeIn.duration(300)} style={[styles.root, style]}>
+      <Animated.View style={[styles.iconWrap, iconAnimStyle]}>
         <Text style={styles.icon}>{icon}</Text>
-      </View>
+      </Animated.View>
       <Text style={styles.title}>{title}</Text>
-      {description ? (
-        <Text style={styles.description}>{description}</Text>
-      ) : null}
+      {description ? <Text style={styles.description}>{description}</Text> : null}
       {actionLabel && onAction ? (
         <Button
           title={actionLabel}
@@ -80,6 +97,7 @@ const styles = StyleSheet.create({
   },
   icon: {
     fontSize: 40,
+    color: colors.primaryForeground,
   },
   title: {
     ...typography.h3,
@@ -91,6 +109,7 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textAlign: 'center',
     maxWidth: 320,
+    lineHeight: 21,
   },
   action: {
     marginTop: spacing.md,
