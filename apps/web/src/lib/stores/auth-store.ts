@@ -5,6 +5,8 @@ import { persist } from 'zustand/middleware';
 interface AuthState {
   accessToken: string | null;
   accessTokenExpiresAt: string | null;
+  refreshToken: string | null;
+  refreshTokenExpiresAt: string | null;
   me: Me | null;
   hydrated: boolean;
   setSession: (session: Session, me: Me) => void;
@@ -18,12 +20,16 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       accessToken: null,
       accessTokenExpiresAt: null,
+      refreshToken: null,
+      refreshTokenExpiresAt: null,
       me: null,
       hydrated: false,
       setSession: (session, me) =>
         set({
           accessToken: session.accessToken,
           accessTokenExpiresAt: session.accessTokenExpiresAt,
+          refreshToken: session.refreshToken,
+          refreshTokenExpiresAt: session.refreshTokenExpiresAt,
           me,
         }),
       setMe: (me) => set({ me }),
@@ -31,15 +37,19 @@ export const useAuthStore = create<AuthState>()(
         set({
           accessToken: null,
           accessTokenExpiresAt: null,
+          refreshToken: null,
+          refreshTokenExpiresAt: null,
           me: null,
         }),
       markHydrated: () => set({ hydrated: true }),
     }),
     {
-      name: 'comfyremote-auth',
+      name: 'comfyremote-auth-v2',
       partialize: (s) => ({
         accessToken: s.accessToken,
         accessTokenExpiresAt: s.accessTokenExpiresAt,
+        refreshToken: s.refreshToken,
+        refreshTokenExpiresAt: s.refreshTokenExpiresAt,
         me: s.me,
       }),
       onRehydrateStorage: () => (state) => {

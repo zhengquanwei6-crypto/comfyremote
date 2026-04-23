@@ -1,6 +1,6 @@
 'use client';
 
-import { Home, List, Shield, User } from 'lucide-react';
+import { Bell, Home, List, Shield, User } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import * as React from 'react';
@@ -9,15 +9,16 @@ import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
 const baseItems = [
-  { href: '/workflows', label: 'Workflows', icon: Home },
-  { href: '/jobs', label: 'Jobs', icon: List },
-  { href: '/profile', label: 'Profile', icon: User },
+  { href: '/workflows', label: '工作流', icon: Home },
+  { href: '/jobs', label: '任务', icon: List },
+  { href: '/messages', label: '消息', icon: Bell },
+  { href: '/profile', label: '我的', icon: User },
 ];
 
-const adminItem = { href: '/admin/users', label: 'Admin', icon: Shield };
+const adminItem = { href: '/admin', label: '管理', icon: Shield };
 
 export function BottomNav() {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? '';
   const me = useAuthStore((s) => s.me);
   const items = me?.role === 'ADMIN' ? [...baseItems, adminItem] : baseItems;
 

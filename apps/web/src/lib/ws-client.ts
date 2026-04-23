@@ -64,11 +64,13 @@ export class WsClient {
   }
 
   private connect(): void {
-    const url = `${getWsUrl()}?token=${encodeURIComponent(this.token)}`;
+    const url = getWsUrl();
     const ws = new WebSocket(url);
     this.socket = ws;
 
     ws.onopen = () => {
+      // Authenticate via first message instead of URL query param.
+      ws.send(JSON.stringify({ event: 'authenticate', data: { type: 'authenticate', token: this.token } }));
       for (const raw of this.pendingSends.splice(0)) {
         ws.send(raw);
       }

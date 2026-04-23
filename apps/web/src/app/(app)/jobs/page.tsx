@@ -30,11 +30,11 @@ type FilterKey = 'ALL' | 'ACTIVE' | JobStatus;
  * QUEUED + RUNNING so the user sees in-flight work in one tap.
  */
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
-  { key: 'ALL', label: 'All' },
-  { key: 'ACTIVE', label: 'Active' },
-  { key: JOB_STATUSES.SUCCEEDED, label: 'Succeeded' },
-  { key: JOB_STATUSES.FAILED, label: 'Failed' },
-  { key: JOB_STATUSES.CANCELLED, label: 'Cancelled' },
+  { key: 'ALL', label: '全部' },
+  { key: 'ACTIVE', label: '进行中' },
+  { key: JOB_STATUSES.SUCCEEDED, label: '已完成' },
+  { key: JOB_STATUSES.FAILED, label: '失败' },
+  { key: JOB_STATUSES.CANCELLED, label: '已取消' },
 ];
 
 function matchesFilter(job: JobSummary, filter: FilterKey): boolean {
@@ -79,8 +79,8 @@ export default function JobsListPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">Jobs</h1>
-        <p className="text-sm text-muted-foreground">Your recent runs.</p>
+        <h1 className="text-2xl font-semibold">任务列表</h1>
+        <p className="text-sm text-muted-foreground">您的近期任务</p>
       </div>
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
@@ -113,9 +113,9 @@ export default function JobsListPage() {
         })}
       </div>
 
-      {query.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {query.isPending && <p className="text-sm text-muted-foreground">加载中…</p>}
       {query.isError && (
-        <p className="text-sm text-destructive">Failed to load jobs.</p>
+        <p className="text-sm text-destructive">加载任务失败</p>
       )}
 
       <div className="space-y-3">
@@ -131,13 +131,13 @@ export default function JobsListPage() {
                 </div>
               </CardHeader>
               <CardContent className="pt-0 text-xs text-muted-foreground">
-                <div>Workflow v{job.workflowVersion} · {formatRelativeTime(job.createdAt)}</div>
+                <div>工作流 v{job.workflowVersion} · {formatRelativeTime(job.createdAt)}</div>
                 {job.status === 'RUNNING' && (
-                  <div className="mt-1">Progress: {Math.round(job.progress * 100)}%</div>
+                  <div className="mt-1">进度: {Math.round(job.progress * 100)}%</div>
                 )}
                 {job.error && (
                   <div className="mt-1 text-destructive">
-                    Error: {job.error.length > 100 ? `${job.error.slice(0, 100)}…` : job.error}
+                    错误: {job.error.length > 100 ? `${job.error.slice(0, 100)}…` : job.error}
                   </div>
                 )}
               </CardContent>
@@ -147,8 +147,8 @@ export default function JobsListPage() {
         {query.data && visible.length === 0 && (
           <p className="py-8 text-center text-sm text-muted-foreground">
             {filter === 'ALL'
-              ? 'No jobs yet. Submit one from the Workflows tab.'
-              : `No ${filter.toLowerCase()} jobs.`}
+              ? '还没有任务，去工作流页面提交一个吧'
+              : '没有该状态的任务'}
           </p>
         )}
       </div>

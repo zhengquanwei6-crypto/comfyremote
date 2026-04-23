@@ -6,7 +6,13 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ApiError, apiFetch } from '@/lib/api-client';
@@ -39,7 +45,7 @@ export default function RegisterPage() {
       setSession(res.session, res.user);
       router.replace('/workflows');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Registration failed');
+      setError(err instanceof ApiError ? err.message : '注册失败');
     } finally {
       setLoading(false);
     }
@@ -48,13 +54,13 @@ export default function RegisterPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Create account</CardTitle>
-        <CardDescription>Start running ComfyUI workflows remotely.</CardDescription>
+        <CardTitle className="text-xl">注册账号</CardTitle>
+        <CardDescription>开始远程运行和管理你的 ComfyUI 工作流。</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="email">Email</Label>
+            <Label htmlFor="email">邮箱</Label>
             <Input
               id="email"
               type="email"
@@ -66,7 +72,7 @@ export default function RegisterPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="displayName">Display name (optional)</Label>
+            <Label htmlFor="displayName">显示名称（可选）</Label>
             <Input
               id="displayName"
               value={displayName}
@@ -76,7 +82,7 @@ export default function RegisterPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="password">Password (min 8 chars)</Label>
+            <Label htmlFor="password">密码（至少 8 位）</Label>
             <Input
               id="password"
               type="password"
@@ -90,12 +96,12 @@ export default function RegisterPage() {
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? 'Creating…' : 'Create account'}
+            {loading ? '注册中…' : '注册'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
-            Already have one?{' '}
+            已有账号？{' '}
             <Link className="text-primary underline-offset-4 hover:underline" href="/login">
-              Sign in
+              立即登录
             </Link>
           </p>
         </form>

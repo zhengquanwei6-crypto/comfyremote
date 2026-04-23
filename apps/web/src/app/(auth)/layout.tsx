@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
+import { Providers } from '@/components/providers';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -15,8 +16,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   }, [hydrated, token, router]);
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center p-4 sm:p-8">
-      <div className="w-full max-w-sm">{children}</div>
-    </main>
+    <Providers>
+      <main className="flex min-h-dvh flex-col items-center justify-center p-4 sm:p-8">
+        <div className="w-full max-w-sm">{children}</div>
+      </main>
+    </Providers>
   );
 }

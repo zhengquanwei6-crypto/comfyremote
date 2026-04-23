@@ -12,13 +12,14 @@ import { Label } from '@/components/ui/label';
 import { ApiError, apiFetch } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
-const SAVED_CREDENTIALS_KEY = 'comfyremote-saved-credentials';
+const SAVED_EMAIL_KEY = 'comfyremote-saved-email';
+const LEGACY_CREDENTIALS_KEY = 'comfyremote-saved-credentials';
 
-function loadSaved(): { email: string; password: string } | null {
+function loadSavedEmail(): string | null {
   try {
-    const raw = localStorage.getItem(SAVED_CREDENTIALS_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw);
+    // Migration: clear legacy blob that stored passwords in plaintext
+    localStorage.removeItem(LEGACY_CREDENTIALS_KEY);
+    return localStorage.getItem(SAVED_EMAIL_KEY);
   } catch {
     return null;
   }
@@ -35,10 +36,9 @@ export default function LoginPage() {
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    const saved = loadSaved();
-    if (saved) {
-      setEmail(saved.email);
-      setPassword(saved.password);
+    const savedEmail = loadSavedEmail();
+    if (savedEmail) {
+      setEmail(savedEmail);
       setRemember(true);
     }
   }, []);
@@ -56,15 +56,15 @@ export default function LoginPage() {
       });
 
       if (remember) {
-        localStorage.setItem(SAVED_CREDENTIALS_KEY, JSON.stringify({ email, password }));
+        localStorage.setItem(SAVED_EMAIL_KEY, email);
       } else {
-        localStorage.removeItem(SAVED_CREDENTIALS_KEY);
+        localStorage.removeItem(SAVED_EMAIL_KEY);
       }
 
       setSession(res.session, res.user);
       router.replace('/workflows');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Login failed');
+      setError(err instanceof ApiError ? err.message : '登录失败');
     } finally {
       setLoading(false);
     }
@@ -73,18 +73,18 @@ export default function LoginPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Sign in</CardTitle>
-        <CardDescription>Welcome back to ComfyRemote.</CardDescription>
+        <CardTitle className="text-xl">登录</CardTitle>
+        <CardDescription>欢迎回到 ComfyRemote</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="email">Account</Label>
+            <Label htmlFor="email">账号</Label>
             <Input
               id="email"
               type="text"
               autoComplete="username"
-              placeholder="Enter account"
+              placeholder="请输入账号"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -92,12 +92,12 @@ export default function LoginPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password">密码</Label>
             <Input
               id="password"
               type="password"
               autoComplete="current-password"
-              placeholder="Enter password"
+              placeholder="请输入密码"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -111,16 +111,16 @@ export default function LoginPage() {
               onChange={(e) => setRemember(e.target.checked)}
               className="h-4 w-4 rounded border-border"
             />
-            Remember me
+            记住我
           </label>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? 'Signing in…' : 'Sign in'}
+            {loading ? '登录中…' : '登录'}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
-            No account?{' '}
+            没有账号？{' '}
             <Link className="text-primary underline-offset-4 hover:underline" href="/register">
-              Create one
+              立即注册
             </Link>
           </p>
         </form>

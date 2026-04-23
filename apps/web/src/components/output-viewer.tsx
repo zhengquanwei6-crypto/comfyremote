@@ -169,9 +169,9 @@ function DownloadButton({ assetId }: { assetId: string }) {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      toast.success('Downloaded', a.download);
+      toast.success('已下载', a.download);
     } catch (err) {
-      toast.error('Download failed', (err as Error).message);
+      toast.error('下载失败', (err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -186,7 +186,7 @@ function DownloadButton({ assetId }: { assetId: string }) {
       className="pointer-events-auto"
     >
       <Download className="mr-1.5 h-4 w-4" />
-      {saving ? 'Saving…' : 'Download'}
+      {saving ? '保存中…' : '下载'}
     </Button>
   );
 }

@@ -1,4 +1,4 @@
-import type { ApiResponse } from '@comfyremote/shared';
+import type { ApiResponse, AuthSessionResponse } from '@comfyremote/shared';
 
 import { useAuthStore } from './stores/auth-store';
 
@@ -34,6 +34,8 @@ export interface ApiRequestInit extends Omit<RequestInit, 'body'> {
   query?: Record<string, string | number | boolean | undefined | null>;
   /** If true, skip attaching Authorization header (for login/register). */
   anonymous?: boolean;
+  /** Internal flag — prevents infinite retry loops. */
+  _isRetry?: boolean;
 }
 
 function buildUrl(path: string, query?: ApiRequestInit['query']): string {
@@ -49,8 +51,38 @@ function buildUrl(path: string, query?: ApiRequestInit['query']): string {
   return url.toString();
 }
 
+// ---------- Token refresh mutex ----------
+let refreshPromise: Promise<boolean> | null = null;
+
+async function attemptTokenRefresh(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    const { refreshToken } = useAuthStore.getState();
+    if (!refreshToken) return false;
+    try {
+      const url = buildUrl('/auth/refresh');
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) return false;
+      const envelope = (await res.json()) as ApiResponse<AuthSessionResponse>;
+      if (!envelope.success) return false;
+      const store = useAuthStore.getState();
+      store.setSession(envelope.data.session, envelope.data.user);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
 export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
-  const { body, query, anonymous, headers, ...rest } = init;
+  const { body, query, anonymous, headers, _isRetry, ...rest } = init;
   const token = anonymous ? null : useAuthStore.getState().accessToken;
 
   const finalHeaders = new Headers(headers);
@@ -92,6 +124,19 @@ export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Prom
 
   if (envelope.success) {
     return envelope.data;
+  }
+
+  // Automatic refresh: if the access token expired, try to refresh once.
+  if (
+    res.status === 401 &&
+    !anonymous &&
+    !_isRetry &&
+    (envelope.error.code === 'TOKEN_EXPIRED' || envelope.error.code === 'TOKEN_INVALID')
+  ) {
+    const refreshed = await attemptTokenRefresh();
+    if (refreshed) {
+      return apiFetch<T>(path, { ...init, _isRetry: true });
+    }
   }
 
   // Auth error: clear auth store and let caller decide UX

@@ -7,12 +7,15 @@ import type {
   CreateJobDto,
   JobDetail,
   ParamField,
+  ParamValue,
   ParamSchema,
   WorkflowTemplateDetail,
 } from '@comfyremote/shared';
 import { ALLOWED_UPLOAD_MIME_TYPES } from '@comfyremote/shared';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
+
+import { ChevronDown } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
@@ -29,8 +32,8 @@ interface AssetSlot {
 
 function initialValue(
   field: ParamField,
-  override?: string | number | boolean | null,
-): string | number | boolean | null {
+  override?: ParamValue,
+): ParamValue {
   // Explicit override (e.g. from a previous job via ?from=<jobId>) wins
   // over the template default, as long as the type is compatible. Asset
   // fields are never prefilled — a fresh upload is always required.
@@ -62,16 +65,11 @@ export interface WorkflowFormProps {
 export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
   const router = useRouter();
   const schema = template.paramSchema;
-  const [values, setValues] = React.useState<Record<string, string | number | boolean | null>>(
+  const [values, setValues] = React.useState<Record<string, ParamValue>>(
     () => {
-      const init: Record<string, string | number | boolean | null> = {};
+      const init: Record<string, ParamValue> = {};
       for (const f of schema) {
-        const override = initialValues?.[f.key] as
-          | string
-          | number
-          | boolean
-          | null
-          | undefined;
+        const override = initialValues?.[f.key] as ParamValue | undefined;
         init[f.key] = initialValue(f, override);
       }
       return init;
@@ -86,8 +84,20 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
     }
     return out;
   });
+  const [note, setNote] = React.useState('');
+  const [batchCount, setBatchCount] = React.useState(1);
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+
+  // Hidden/advanced fields support
+  const visibleFields = React.useMemo(() => schema.filter((f) => !f.hidden), [schema]);
+  const hiddenFields = React.useMemo(() => schema.filter((f) => f.hidden), [schema]);
+  const [advancedOpen, setAdvancedOpen] = React.useState(false);
+  const [enabledHidden, setEnabledHidden] = React.useState<Record<string, boolean>>({});
+
+  function toggleHiddenField(key: string) {
+    setEnabledHidden((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   // Show a brief hint the first time the form is prefilled from a previous
   // job so the user isn't surprised by non-default values appearing.
@@ -97,7 +107,7 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
   );
   const prefilled = Boolean(initialValues && Object.keys(initialValues).length > 0);
 
-  function setValue(key: string, v: string | number | boolean | null) {
+  function setValue(key: string, v: ParamValue) {
     setValues((prev) => ({ ...prev, [key]: v }));
   }
 
@@ -109,7 +119,7 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
     try {
       const mime = file.type as (typeof ALLOWED_UPLOAD_MIME_TYPES)[number];
       if (!ALLOWED_UPLOAD_MIME_TYPES.includes(mime)) {
-        throw new Error(`Unsupported file type: ${file.type}`);
+        throw new Error(`不支持的文件类型: ${file.type}`);
       }
       const dto: CreateAssetUploadDto = {
         type: field.assetKind ?? 'INPUT',
@@ -153,17 +163,21 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
     setSubmitError(null);
 
     for (const f of schema) {
+      // Skip disabled hidden fields
+      if (f.hidden && !enabledHidden[f.key]) continue;
       if (f.type === 'asset' && f.required) {
         const a = assets[f.key];
         if (!a || a.status !== 'ready' || !a.assetId) {
-          setSubmitError(`Please upload "${f.label}".`);
+          setSubmitError(`请上传「${f.label}」`);
           return;
         }
       }
     }
 
-    const params: Record<string, string | number | boolean | null> = {};
+    const params: Record<string, ParamValue> = {};
     for (const f of schema) {
+      // Skip disabled hidden fields — they use server/template defaults
+      if (f.hidden && !enabledHidden[f.key]) continue;
       if (f.type === 'asset') {
         const a = assets[f.key];
         if (a?.assetId) params[f.key] = a.assetId;
@@ -174,14 +188,31 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
 
     setSubmitting(true);
     try {
-      const dto: CreateJobDto = {
+      const baseDto: CreateJobDto = {
         workflowTemplateId: template.id,
         params,
+        ...(note.trim() ? { note: note.trim() } : {}),
       };
-      const job = await apiFetch<JobDetail>('/jobs', { method: 'POST', body: dto });
-      router.push(`/jobs/${job.id}`);
+
+      if (batchCount <= 1) {
+        const job = await apiFetch<JobDetail>('/jobs', { method: 'POST', body: baseDto });
+        router.push(`/jobs/${job.id}`);
+      } else {
+        // Submit sequentially to avoid rate-limiting / race conditions
+        // when multiple jobs share the same input asset.
+        for (let i = 0; i < batchCount; i++) {
+          const dto: CreateJobDto = {
+            ...baseDto,
+            note: baseDto.note
+              ? `${baseDto.note} [${i + 1}/${batchCount}]`
+              : `批次 ${i + 1}/${batchCount}`,
+          };
+          await apiFetch<JobDetail>('/jobs', { method: 'POST', body: dto });
+        }
+        router.push('/jobs');
+      }
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : 'Failed to submit job');
+      setSubmitError(err instanceof ApiError ? err.message : '提交任务失败');
     } finally {
       setSubmitting(false);
     }
@@ -191,11 +222,11 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
     <form onSubmit={onSubmit} className="space-y-4">
       {prefilled && (
         <div className="rounded-md border border-primary/40 bg-primary/5 p-3 text-xs text-muted-foreground">
-          Prefilled from a previous job.
-          {hasAssetField && ' Input images still need to be re-uploaded.'}
+          已从上次任务填充参数。
+          {hasAssetField && ' 输入图片需要重新上传。'}
         </div>
       )}
-      {schema.map((field) => (
+      {visibleFields.map((field) => (
         <FieldRow
           key={field.key}
           field={field}
@@ -205,13 +236,112 @@ export function WorkflowForm({ template, initialValues }: WorkflowFormProps) {
           onFile={(file) => uploadAsset(field, file)}
         />
       ))}
+
+      {/* Advanced / hidden fields */}
+      {hiddenFields.length > 0 && (
+        <div className="rounded-md border">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between px-3 py-2.5 text-sm font-medium hover:bg-muted/50 transition-colors"
+            onClick={() => setAdvancedOpen((v) => !v)}
+          >
+            <span>高级设置 ({hiddenFields.length})</span>
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 text-muted-foreground transition-transform',
+                advancedOpen && 'rotate-180',
+              )}
+            />
+          </button>
+          {advancedOpen && (
+            <div className="space-y-3 border-t px-3 pb-3 pt-3">
+              {hiddenFields.map((field) => {
+                const enabled = !!enabledHidden[field.key];
+                return (
+                  <div key={field.key} className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        id={`toggle-${field.key}`}
+                        checked={enabled}
+                        onChange={() => toggleHiddenField(field.key)}
+                        className="h-4 w-4 rounded border-border accent-primary"
+                      />
+                      <Label
+                        htmlFor={`toggle-${field.key}`}
+                        className={cn('text-sm', !enabled && 'text-muted-foreground')}
+                      >
+                        {field.label}
+                      </Label>
+                    </div>
+                    {enabled && (
+                      <div className="pl-6">
+                        {renderInput(
+                          field,
+                          values[field.key] ?? null,
+                          (v) => setValue(field.key, v),
+                          assets[field.key],
+                          (file) => uploadAsset(field, file),
+                        )}
+                        {field.description && (
+                          <p className="mt-1 text-xs text-muted-foreground">{field.description}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="space-y-1.5">
+        <Label htmlFor="field-note">备注</Label>
+        <Textarea
+          id="field-note"
+          rows={2}
+          placeholder="添加备注（可选）"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={500}
+        />
+      </div>
+
+      {/* Batch count */}
+      <div className="space-y-1.5">
+        <Label htmlFor="batch-count">生成数量</Label>
+        <div className="flex items-center gap-3">
+          <input
+            id="batch-count"
+            type="range"
+            min={1}
+            max={10}
+            value={batchCount}
+            onChange={(e) => setBatchCount(Number(e.target.value))}
+            className="flex-1 accent-primary"
+          />
+          <span className="min-w-[3ch] text-center text-sm font-medium tabular-nums">
+            {batchCount}
+          </span>
+        </div>
+        {batchCount > 1 && (
+          <p className="text-xs text-muted-foreground">
+            将同时提交 {batchCount} 个任务，每个任务独立生成
+          </p>
+        )}
+      </div>
+
       {submitError && <p className="text-sm text-destructive">{submitError}</p>}
       <Button
         type="submit"
         disabled={submitting || Object.values(assets).some((a) => a.status === 'uploading')}
         className="w-full"
       >
-        {submitting ? 'Submitting…' : 'Submit job'}
+        {submitting
+          ? '提交中…'
+          : batchCount > 1
+            ? `提交 ${batchCount} 个任务`
+            : '提交任务'}
       </Button>
     </form>
   );
@@ -225,8 +355,8 @@ function FieldRow({
   onFile,
 }: {
   field: ParamField;
-  value: string | number | boolean | null;
-  setValue: (v: string | number | boolean | null) => void;
+  value: ParamValue;
+  setValue: (v: ParamValue) => void;
   asset?: AssetSlot;
   onFile: (file: File) => void;
 }) {
@@ -246,8 +376,8 @@ function FieldRow({
 
 function renderInput(
   field: ParamField,
-  value: string | number | boolean | null,
-  setValue: (v: string | number | boolean | null) => void,
+  value: ParamValue,
+  setValue: (v: ParamValue) => void,
   asset: AssetSlot | undefined,
   onFile: (file: File) => void,
 ): React.ReactNode {
@@ -295,7 +425,7 @@ function renderInput(
             onChange={(e) => setValue(e.target.checked)}
             className="h-5 w-5 rounded border border-input accent-primary"
           />
-          <span className="text-sm text-muted-foreground">Enabled</span>
+          <span className="text-sm text-muted-foreground">已开启</span>
         </label>
       );
     case 'enum':
@@ -327,17 +457,25 @@ function renderInput(
             className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-sm file:font-medium file:text-secondary-foreground"
           />
           {asset?.status === 'uploading' && (
-            <p className="text-xs text-muted-foreground">Uploading {asset.filename}…</p>
+            <p className="text-xs text-muted-foreground">上传中 {asset.filename}…</p>
           )}
           {asset?.status === 'ready' && (
             <p className={cn('text-xs', 'text-emerald-600 dark:text-emerald-400')}>
-              Ready: {asset.filename}
+              已就绪: {asset.filename}
             </p>
           )}
           {asset?.status === 'error' && (
-            <p className="text-xs text-destructive">Failed: {asset.error}</p>
+            <p className="text-xs text-destructive">失败: {asset.error}</p>
           )}
         </div>
       );
+    case 'lora_stack': {
+      const items = Array.isArray(value) ? value : [];
+      return (
+        <div className="rounded-md border border-input bg-muted/20 p-3 text-sm text-muted-foreground">
+          当前模板使用了 LoRA 栈参数。移动端支持完整编辑，这里暂时展示 {items.length} 条记录。
+        </div>
+      );
+    }
   }
 }

@@ -76,11 +76,11 @@ export default function JobDetailPage() {
     onSuccess: (job) => {
       queryClient.setQueryData(['job', id], job);
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
-      toast.success('Cancelled');
+      toast.success('已取消');
     },
     onError: (err: unknown) => {
       toast.error(
-        'Could not cancel',
+        '取消失败',
         err instanceof ApiError ? err.message : (err as Error).message,
       );
     },
@@ -105,12 +105,12 @@ export default function JobDetailPage() {
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between">
         <Button asChild variant="ghost" size="sm">
-          <Link href="/jobs">← Back</Link>
+          <Link href="/jobs">← 返回</Link>
         </Button>
       </div>
 
-      {jobQuery.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {jobQuery.isError && <p className="text-sm text-destructive">Failed to load job.</p>}
+      {jobQuery.isPending && <p className="text-sm text-muted-foreground">加载中…</p>}
+      {jobQuery.isError && <p className="text-sm text-destructive">加载任务失败</p>}
 
       {job && (
         <>
@@ -126,7 +126,7 @@ export default function JobDetailPage() {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <span>
-                      {job.status === 'QUEUED' ? 'Waiting in queue…' : 'Running…'}
+                      {job.status === 'QUEUED' ? '排队中…' : '运行中…'}
                     </span>
                     <span className="font-mono">{Math.round(job.progress * 100)}%</span>
                   </div>
@@ -138,18 +138,21 @@ export default function JobDetailPage() {
               )}
 
               <div className="space-y-1.5">
-                <Row label="Workflow version" value={`v${job.workflowVersion}`} />
-                <Row label="Submitted" value={formatDateTime(job.createdAt)} />
-                <Row label="Started" value={formatDateTime(job.startedAt)} />
-                <Row label="Completed" value={formatDateTime(job.completedAt)} />
+                <Row label="工作流版本" value={`v${job.workflowVersion}`} />
+                <Row label="提交时间" value={formatDateTime(job.createdAt)} />
+                <Row label="开始时间" value={formatDateTime(job.startedAt)} />
+                <Row label="完成时间" value={formatDateTime(job.completedAt)} />
                 {job.comfyPromptId && (
-                  <Row label="Comfy prompt" value={job.comfyPromptId} />
+                  <Row label="Comfy 提示词" value={job.comfyPromptId} />
+                )}
+                {job.note && (
+                  <Row label="备注" value={job.note} />
                 )}
               </div>
 
               {job.error && (
                 <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                  <div className="font-medium">Error</div>
+                  <div className="font-medium">错误</div>
                   <div className="mt-1 whitespace-pre-wrap break-all text-xs">
                     {job.error}
                   </div>
@@ -163,7 +166,7 @@ export default function JobDetailPage() {
                       variant="destructive"
                       size="sm"
                       onClick={() => {
-                        if (window.confirm('Cancel this job?')) cancelMutation.mutate();
+                        if (window.confirm('确定取消这个任务吗？')) cancelMutation.mutate();
                       }}
                       disabled={cancelMutation.isPending}
                     >
@@ -172,7 +175,7 @@ export default function JobDetailPage() {
                       ) : (
                         <XCircle className="mr-1.5 h-4 w-4" />
                       )}
-                      Cancel
+                      取消
                     </Button>
                   )}
                   {canResubmit && (
@@ -186,7 +189,7 @@ export default function JobDetailPage() {
                       }
                     >
                       <Redo2 className="mr-1.5 h-4 w-4" />
-                      Resubmit
+                      重新提交
                     </Button>
                   )}
                 </div>
@@ -197,7 +200,7 @@ export default function JobDetailPage() {
           {job.inputAssetIds.length > 0 && (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">Inputs</CardTitle>
+                <CardTitle className="text-base">输入</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {job.inputAssetIds.map((assetId) => (
@@ -221,7 +224,7 @@ export default function JobDetailPage() {
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">
-                  Outputs ({job.outputAssetIds.length})
+                  输出 ({job.outputAssetIds.length})
                 </CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-2 gap-3">
@@ -269,7 +272,7 @@ function ParamsCard({ params }: { params: Record<string, unknown> }) {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">Parameters</CardTitle>
+        <CardTitle className="text-base">参数</CardTitle>
       </CardHeader>
       <CardContent className="space-y-1.5 text-sm">
         {entries.map(([k, v]) => (

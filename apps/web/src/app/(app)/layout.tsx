@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
 import { BottomNav } from '@/components/bottom-nav';
+import { Providers } from '@/components/providers';
 import { apiFetch } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/stores/auth-store';
 
@@ -42,16 +43,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!hydrated || !token) {
     return (
-      <main className="flex min-h-dvh items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      </main>
+      <Providers>
+        <main className="flex min-h-dvh items-center justify-center">
+          <p className="text-sm text-muted-foreground">加载中…</p>
+        </main>
+      </Providers>
     );
   }
 
   return (
-    <div className="relative min-h-dvh pb-20">
-      <main className="mx-auto w-full max-w-xl px-4 py-4 sm:py-6">{children}</main>
-      <BottomNav />
-    </div>
+    <Providers>
+      <div className="relative min-h-dvh pb-20">
+        <main className="mx-auto w-full max-w-xl px-4 py-4 sm:py-6">{children}</main>
+        <BottomNav />
+      </div>
+    </Providers>
   );
 }

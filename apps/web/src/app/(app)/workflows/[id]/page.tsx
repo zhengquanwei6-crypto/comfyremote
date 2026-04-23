@@ -17,7 +17,7 @@ export default function WorkflowDetailPage() {
   // `?from=<jobId>` — used by the Resubmit button on a finished job to
   // carry scalar parameter values (prompt, seed, steps, …) over to this
   // form. Asset-typed fields are deliberately NOT prefilled.
-  const fromJobId = searchParams.get('from');
+  const fromJobId = searchParams?.get('from') ?? null;
 
   const query = useQuery({
     queryKey: ['workflow', id],
@@ -41,13 +41,13 @@ export default function WorkflowDetailPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <Button asChild variant="ghost" size="sm">
-          <Link href="/workflows">← Back</Link>
+          <Link href="/workflows">← 返回</Link>
         </Button>
       </div>
 
-      {query.isPending && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {query.isPending && <p className="text-sm text-muted-foreground">加载中…</p>}
       {query.isError && (
-        <p className="text-sm text-destructive">Failed to load workflow.</p>
+        <p className="text-sm text-destructive">加载工作流失败</p>
       )}
 
       {query.data && (
@@ -58,12 +58,12 @@ export default function WorkflowDetailPage() {
               <p className="text-sm text-muted-foreground">{query.data.description}</p>
             )}
             <p className="mt-1 text-xs text-muted-foreground">
-              Version {query.data.version}
+              版本 {query.data.version}
             </p>
           </div>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Parameters</CardTitle>
+              <CardTitle className="text-base">参数设置</CardTitle>
             </CardHeader>
             <CardContent>
               {ready ? (
@@ -72,7 +72,7 @@ export default function WorkflowDetailPage() {
                   initialValues={fromJobQuery.data?.params}
                 />
               ) : (
-                <p className="text-sm text-muted-foreground">Loading previous job…</p>
+                <p className="text-sm text-muted-foreground">加载上次任务…</p>
               )}
             </CardContent>
           </Card>
