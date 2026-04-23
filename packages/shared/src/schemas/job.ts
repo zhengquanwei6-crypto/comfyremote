@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { JOB_STATUSES, type JobStatus } from '../constants';
+import { paramValueSchema, type ParamValue } from './workflow';
 
 // ---------- DTOs ----------
 
@@ -12,17 +13,9 @@ import { JOB_STATUSES, type JobStatus } from '../constants';
 export const createJobDtoSchema = z
   .object({
     workflowTemplateId: z.string().min(1),
-    params: z.record(
-      z.string().min(1),
-      z.union([
-        z.string(),
-        z.number(),
-        z.boolean(),
-        z.null(),
-        z.array(z.union([z.string(), z.number(), z.boolean()])),
-      ]),
-    ),
+    params: z.record(z.string().min(1), paramValueSchema),
     note: z.string().trim().max(500).optional(),
+    batchCount: z.coerce.number().int().min(1).max(16).optional(),
   })
   .strict();
 export type CreateJobDto = z.infer<typeof createJobDtoSchema>;
@@ -72,8 +65,10 @@ export type BulkJobActionDto = z.infer<typeof bulkJobActionDtoSchema>;
 export interface JobSummary {
   id: string;
   userId: string;
+  userEmail?: string;
   workflowTemplateId: string;
   workflowVersion: number;
+  batchCount: number;
   status: JobStatus;
   progress: number;
   currentNode: string | null;
@@ -85,11 +80,20 @@ export interface JobSummary {
 }
 
 export interface JobDetail extends JobSummary {
-  params: Record<string, unknown>;
+  params: Record<string, ParamValue>;
   note: string | null;
   comfyPromptId: string | null;
+  batchCount: number;
   inputAssetIds: string[];
   outputAssetIds: string[];
+  outputItems: JobOutputItem[];
+}
+
+export interface JobOutputItem {
+  assetId: string;
+  outputIndex: number;
+  batchIndex: number;
+  nodeId: string | null;
 }
 
 export interface ListJobsResponse {

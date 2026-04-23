@@ -11,6 +11,11 @@ import type { JobStatus } from '../constants';
 
 // ---------- ClientEvent (browser → server) ----------
 
+export interface ClientAuthenticateEvent {
+  type: 'authenticate';
+  token: string;
+}
+
 export interface ClientSubscribeEvent {
   type: 'subscribe';
   topic: string;
@@ -21,7 +26,10 @@ export interface ClientUnsubscribeEvent {
   topic: string;
 }
 
-export type ClientEvent = ClientSubscribeEvent | ClientUnsubscribeEvent;
+export type ClientEvent =
+  | ClientAuthenticateEvent
+  | ClientSubscribeEvent
+  | ClientUnsubscribeEvent;
 
 // ---------- ServerEvent (server → browser) ----------
 

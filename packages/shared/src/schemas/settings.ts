@@ -50,6 +50,16 @@ export interface ComfyConfigView {
   system: { baseUrl: string | null } | null;
 }
 
+export interface ComfyResourcesResponse {
+  source: 'object_info' | 'unavailable';
+  checkpoints: string[];
+  checkpointConfigs: string[];
+  loras: string[];
+  vaes: string[];
+  controlnets: string[];
+  error?: string;
+}
+
 /** Derive the ws(s):// URL from an http(s):// base URL. */
 export function deriveComfyWsUrl(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, '');

@@ -38,6 +38,38 @@ export const completeAssetUploadDtoSchema = z
   .strict();
 export type CompleteAssetUploadDto = z.infer<typeof completeAssetUploadDtoSchema>;
 
+export const outputGalleryScopeSchema = z.enum(['main', 'private', 'all']);
+export type OutputGalleryScope = z.infer<typeof outputGalleryScopeSchema>;
+
+export const updateOutputPrivacyDtoSchema = z
+  .object({
+    isPrivate: z.boolean(),
+  })
+  .strict();
+export type UpdateOutputPrivacyDto = z.infer<typeof updateOutputPrivacyDtoSchema>;
+
+export const bulkOutputDeleteDtoSchema = z
+  .object({
+    ids: z.array(z.string().min(1)).min(1).max(200),
+  })
+  .strict();
+export type BulkOutputDeleteDto = z.infer<typeof bulkOutputDeleteDtoSchema>;
+
+export const bulkOutputPrivacyDtoSchema = z
+  .object({
+    ids: z.array(z.string().min(1)).min(1).max(200),
+    isPrivate: z.boolean(),
+  })
+  .strict();
+export type BulkOutputPrivacyDto = z.infer<typeof bulkOutputPrivacyDtoSchema>;
+
+export const clearOutputGalleryDtoSchema = z
+  .object({
+    scope: outputGalleryScopeSchema.optional().default('main'),
+  })
+  .strict();
+export type ClearOutputGalleryDto = z.infer<typeof clearOutputGalleryDtoSchema>;
+
 // ---------- Response types ----------
 
 export interface AssetUploadTicket {
@@ -57,11 +89,42 @@ export interface Asset {
   mimeType: string;
   sizeBytes: number;
   storageKey: string;
+  filename: string;
   downloadUrl: string | null;
   width: number | null;
   height: number | null;
   checksum: string | null;
   jobId: string | null;
+  outputIndex?: number | null;
+  batchIndex?: number | null;
+  outputNodeId?: string | null;
+  isPrivate?: boolean;
+  deletedAt?: string | null;
+  isDeleted?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OutputGalleryItem extends Asset {
+  job: {
+    id: string;
+    workflowTemplateId: string;
+    workflowName: string;
+    workflowVersion: number;
+    createdAt: string;
+  } | null;
+}
+
+export interface ListOutputGalleryResponse {
+  items: OutputGalleryItem[];
+  nextCursor: string | null;
+}
+
+export interface BulkOutputMutationResult {
+  succeeded: string[];
+  skipped: Array<{ id: string; reason: string }>;
+}
+
+export interface ClearOutputGalleryResult {
+  deletedCount: number;
 }
